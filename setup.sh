@@ -9,7 +9,7 @@ mkdir -p data/synapse data/bridge
 [ -f data/synapse/homeserver.yaml ] ||
   docker compose run --rm -e SYNAPSE_SERVER_NAME=localhost -e SYNAPSE_REPORT_STATS=no synapse generate
 # first bridge run writes an example config and exits
-[ -f data/bridge/config.yaml ] || docker compose run --rm -T bridge || true
+[ -f data/bridge/config.yaml ] || docker compose run --rm -T --no-deps bridge || true
 
 configure() {
   docker compose run --rm -T --no-deps --user 1000:1000 -v "$PWD/data/bridge:/bridge" \
@@ -17,10 +17,10 @@ configure() {
 }
 configure
 # second bridge run writes registration.yaml and exits
-[ -f data/bridge/registration.yaml ] || docker compose run --rm -T bridge || true
+[ -f data/bridge/registration.yaml ] || docker compose run --rm -T --no-deps bridge || true
 configure
 
-docker compose up -d
+docker compose up -d --force-recreate   # configs may have changed
 until docker compose exec -T synapse curl -fs http://localhost:8008/health >/dev/null; do sleep 2; done
 . ./.env
 docker compose exec -T synapse register_new_matrix_user -u aarav -p "$PASSWORD" --no-admin \
