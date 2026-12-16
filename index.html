@@ -1,14 +1,17 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Direct</title>
 <style>
   :root { color-scheme: light dark; --bg: light-dark(#fff, #000); --fg: light-dark(#111, #f5f5f5);
     --dim: light-dark(#737373, #a8a8a8); --soft: light-dark(#efefef, #262626); --line: light-dark(#dbdbdb, #262626);
     --mine: linear-gradient(135deg, #7b3ff2, #3797f0); font: 15px/1.35 system-ui, sans-serif; }
   * { box-sizing: border-box; }
-  body { margin: 0; height: 100dvh; background: var(--bg); color: var(--fg); }
+  body { margin: 0; height: var(--height, 100dvh); overflow: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bg); color: var(--fg); }
   [hidden] { display: none !important; }
   button, input, textarea { font: inherit; color: inherit; }
   button { border: 0; background: none; cursor: pointer; padding: .4rem .6rem; border-radius: 999px; }
@@ -60,6 +63,40 @@
     #app.open section { display: flex; }
     #back { display: block; }
   }
+  @media (pointer: coarse) {
+    button { min-height: 44px; min-width: 44px; }
+    input, textarea { font-size: 16px; }
+    #incognito { min-height: 1.6rem; min-width: 2.9rem; }
+  }
+  #prefs { display: flex; justify-content: center; flex-wrap: wrap; gap: .3rem; padding: .4rem; font-size: .8rem; color: var(--dim); }
+  #prefs [aria-pressed=true] { color: var(--fg); font-weight: 700; }
+  #today { display: none; }
+
+  /* minimal: text only, one column, lots of space */
+  .minimal { color-scheme: dark; --bg: #000; --fg: #eee; --dim: #777; --soft: #111; --line: transparent; font-weight: 300; }
+  .minimal #app { grid-template-columns: minmax(0, 34rem); justify-content: center; }
+  .minimal #app section, .minimal #app.open aside { display: none; }
+  .minimal #app.open section { display: flex; }
+  .minimal #back { display: block; }
+  .minimal aside header b, .minimal .avatar, .minimal .dot, .minimal #rooms div span + span { display: none; }
+  .minimal aside header { justify-content: flex-end; }
+  .minimal #today { display: block; padding: 1rem 2rem 1.5rem; color: var(--dim); text-transform: lowercase; }
+  .minimal #today b { display: block; font-size: 3.2rem; font-weight: 200; color: var(--fg); }
+  .minimal #mode { padding: .5rem 2rem 1.5rem; text-transform: lowercase; }
+  .minimal #mode b { font-weight: 400; }
+  .minimal #incognito:checked { background: #eee; }
+  .minimal #incognito:checked::after { background: #000; }
+  .minimal #rooms button { padding: .8rem 2rem; font-size: 1.7rem; font-weight: 200; text-transform: lowercase; color: var(--dim); background: none; }
+  .minimal #rooms button.unread { color: var(--fg); }
+  .minimal #rooms button.unread span::after { content: ' ·'; }
+  .minimal #name { font-weight: 300; text-transform: lowercase; }
+  .minimal #msgs { padding: 1rem 1.5rem; gap: .9rem; }
+  .minimal .msg { max-width: 85%; }
+  .minimal .bubble { background: none; padding: 0; border-radius: 0; font-size: 1.1rem; }
+  .minimal .mine .bubble { color: var(--dim); text-align: right; }
+  .minimal .bubble img, .minimal .bubble video { border-radius: 4px; }
+  .minimal textarea { border: 0; border-bottom: 1px solid #333; border-radius: 0; }
+  .minimal #send button[aria-label=Send], .minimal #read { text-transform: lowercase; }
 </style>
 
 <form id="login">
@@ -76,11 +113,17 @@
       <button id="new" title="New message" aria-label="New message">✎</button>
       <button id="bot" title="Instagram connection" aria-label="Instagram connection">⚙</button>
     </header>
+    <div id="today"><b></b><span></span></div>
     <label id="mode">
       <span><b id="modeName"></b><small id="modeHelp"></small></span>
       <input type="checkbox" role="switch" id="incognito" aria-label="Incognito">
     </label>
     <div id="rooms"></div>
+    <div id="prefs">
+      <button type="button" data-look="classic">classic</button>
+      <button type="button" data-look="minimal">minimal</button>
+      <button type="button" id="logout">log out</button>
+    </div>
   </aside>
   <section aria-label="Conversation">
     <header>
@@ -108,8 +151,14 @@ const $ = id => document.getElementById(id);
 const BOT = '@instagrambot:localhost';
 const EMOJI = ['❤️', '😂', '😮', '😢', '🔥', '👍'];
 const rooms = new Map(), blobs = new Map();
-let token = sessionStorage.token, me = sessionStorage.me;
+let token = localStorage.token, me = localStorage.me;
 let current, selected, replying, editing, typedAt = 0, txn = 0;
+
+function forget() {
+  delete localStorage.token;
+  delete localStorage.me;
+  location.reload();
+}
 
 const incognito = () => localStorage.incognito !== 'off';  // on unless switched off
 
@@ -119,7 +168,7 @@ async function api(path, method = 'GET', body) {
     headers: token ? { Authorization: 'Bearer ' + token } : {},
     body: body instanceof Blob ? body : body && JSON.stringify(body),
   });
-  if (res.status === 401 && token) { sessionStorage.clear(); location.reload(); }
+  if (res.status === 401 && token) forget();
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || res.status);
   return data;
@@ -334,7 +383,13 @@ function renderChat(toEnd) {
 
 function render(toEnd) { renderList(); renderChat(toEnd); }
 
+function closeChat() {
+  current = null;
+  render();
+}
+
 function openRoom(id) {
+  if (!current) history.pushState({ chat: true }, '');
   current = id;
   selected = null;
   setContext();
@@ -437,8 +492,8 @@ $('login').onsubmit = run(async e => {
   try {
     const data = await api('client/v3/login', 'POST', { type: 'm.login.password',
       identifier: { type: 'm.id.user', user: f.user.value }, password: f.password.value });
-    token = sessionStorage.token = data.access_token;
-    me = sessionStorage.me = data.user_id;
+    token = localStorage.token = data.access_token;
+    me = localStorage.me = data.user_id;
     start();
   } catch (err) { alert(err.message); }
 });
@@ -451,13 +506,13 @@ function showMode() {
 }
 $('incognito').onchange = () => {
   localStorage.incognito = $('incognito').checked ? 'on' : 'off';
-  current = null;  // leave the chat, so switching modes never marks it seen by itself
   showMode();
-  render();
+  closeChat();  // leave the chat, so switching modes never marks it seen by itself
 };
 showMode();
 
-$('back').onclick = () => { current = null; render(); };
+$('back').onclick = () => history.state ? history.back() : closeChat();
+onpopstate = closeChat;
 $('read').onclick = run(async () => { await markRead(current); render(); });
 $('bot').onclick = run(async () => openRoom(await botRoom()));
 $('new').onclick = run(async () => {
@@ -487,10 +542,31 @@ $('send').onsubmit = run(async e => {
   await sendTyping(false);
 });
 $('send').text.onkeydown = e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('send').requestSubmit(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); $('send').requestSubmit(); }
 };
 $('send').text.oninput = run(() => sendTyping($('send').text.value !== ''));
 document.onvisibilitychange = run(autoRead);
+
+const look = () => localStorage.look === 'minimal' ? 'minimal' : 'classic';
+function showLook() {
+  document.body.classList.toggle('minimal', look() === 'minimal');
+  for (const b of document.querySelectorAll('[data-look]')) b.setAttribute('aria-pressed', b.dataset.look === look());
+}
+for (const b of document.querySelectorAll('[data-look]')) b.onclick = () => { localStorage.look = b.dataset.look; showLook(); };
+showLook();
+
+function tick() {
+  const now = new Date(), [time, date] = $('today').children;
+  time.textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  date.textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+}
+tick();
+setInterval(tick, 10000);
+
+$('logout').onclick = run(async () => { await api('client/v3/logout', 'POST', {}); forget(); });
+
+// iOS does not shrink the page for the keyboard, so follow the visible height
+if (window.visualViewport) visualViewport.onresize = () => document.body.style.setProperty('--height', visualViewport.height + 'px');
 
 if (token) start();
 </script>

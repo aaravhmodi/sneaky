@@ -11,8 +11,10 @@ const fake = () => new Proxy(function () {}, {
 });
 const calls = [];
 const context = {
-  document: Object.assign(fake(), { visibilityState: 'visible' }),
-  localStorage: {}, sessionStorage: { me: '@me:localhost' }, Blob,
+  document: Object.assign(fake(), { visibilityState: 'visible', querySelectorAll: () => [],
+    getElementById: () => Object.assign(fake(), { children: [fake(), fake()] }) }),
+  localStorage: { me: '@me:localhost' }, Blob,
+  window: {}, history: fake(), setInterval: () => 0, matchMedia: () => ({ matches: false }),
   fetch: async path => { calls.push(path); return { ok: true, status: 200, json: async () => ({}) }; },
 };
 vm.createContext(context);
