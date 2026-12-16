@@ -1,8 +1,8 @@
-"""Draws icon.png: a closed eye on a purple-to-blue gradient."""
+"""Draws icon.png: a closed eye on black."""
 from PIL import Image, ImageDraw
 
 S = 2048  # drawn large, then shrunk for smooth edges
-a, b = (123, 63, 242), (55, 151, 240)
+a, b = (0, 0, 0), (0, 0, 0)
 # a 2x2 image stretched up gives a clean diagonal gradient
 corners = Image.new("RGB", (2, 2))
 mid = tuple((x + y) // 2 for x, y in zip(a, b))
