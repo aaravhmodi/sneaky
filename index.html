@@ -5,7 +5,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>Direct</title>
+<title>sneaky</title>
+<meta name="apple-mobile-web-app-title" content="sneaky">
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.json">
@@ -103,7 +104,7 @@
 </style>
 
 <form id="login">
-  <h2>Direct</h2>
+  <h2>sneaky</h2>
   <input name="user" value="aarav" aria-label="Username" autocomplete="username">
   <input name="password" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password">
   <button>Log in</button>
@@ -112,7 +113,7 @@
 <div id="app" hidden>
   <aside>
     <header>
-      <b>Direct</b>
+      <b>sneaky</b>
       <button id="new" title="New message" aria-label="New message">✎</button>
       <button id="bot" title="Instagram connection" aria-label="Instagram connection">⚙</button>
     </header>
@@ -346,7 +347,7 @@ function renderList() {
   });
   $('rooms').replaceChildren(...(items.length ? items : [el('p', 'empty', 'No chats yet. Press ⚙ to connect Instagram.')]));
   const unread = list.filter(([, r]) => r.unread).length;
-  document.title = unread ? `(${unread}) Direct` : 'Direct';
+  document.title = unread ? `(${unread}) sneaky` : 'sneaky';
 }
 
 function renderChat(toEnd) {
