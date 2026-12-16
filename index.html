@@ -1,100 +1,203 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>sneaky</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<title>Direct</title>
 <style>
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; }
-  form { display: flex; gap: .5rem; padding: .5rem; flex-wrap: wrap; }
-  input { flex: 1; min-width: 0; }
-  input, button { font: inherit; padding: .5rem; }
-  main { flex: 1; display: flex; min-height: 0; }
-  nav { width: 35%; max-width: 18rem; overflow-y: auto; border-right: 1px solid #8884; }
-  nav button { display: block; width: 100%; text-align: left; border: 0; background: none; }
-  nav button[aria-current] { background: #8883; }
-  section { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  #msgs { flex: 1; overflow-y: auto; padding: .5rem; }
-  #msgs p { margin: .4rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  #msgs img, #msgs video { max-width: 100%; max-height: 50vh; display: block; }
-  small { opacity: .6; }
+  :root { color-scheme: light dark; --bg: light-dark(#fff, #000); --fg: light-dark(#111, #f5f5f5);
+    --dim: light-dark(#737373, #a8a8a8); --soft: light-dark(#efefef, #262626); --line: light-dark(#dbdbdb, #262626);
+    --mine: linear-gradient(135deg, #7b3ff2, #3797f0); font: 15px/1.35 system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; background: var(--bg); color: var(--fg); }
   [hidden] { display: none !important; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { border: 0; background: none; cursor: pointer; padding: .4rem .6rem; border-radius: 999px; }
+  button:hover { background: var(--soft); }
+  input, textarea { border: 1px solid var(--line); background: var(--bg); border-radius: 22px; padding: .55rem .9rem; min-width: 0; }
+  #login { height: 100%; display: flex; flex-direction: column; justify-content: center; gap: .6rem; width: min(20rem, 90%); margin: auto; text-align: center; }
+  #login button { background: #3797f0; color: #fff; font-weight: 600; }
+  #app { height: 100%; display: grid; grid-template-columns: 20rem 1fr; }
+  aside, section { min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+  aside { border-right: 1px solid var(--line); }
+  header { display: flex; align-items: center; gap: .5rem; padding: .6rem .8rem; border-bottom: 1px solid var(--line); min-height: 3.6rem; }
+  header b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #incognito[aria-pressed=true] { background: var(--fg); color: var(--bg); font-weight: 600; }
+  #rooms { overflow-y: auto; flex: 1; }
+  #rooms button { display: flex; width: 100%; gap: .7rem; align-items: center; text-align: left; border-radius: 0; padding: .55rem .8rem; }
+  #rooms button[aria-current=true] { background: var(--soft); }
+  #rooms div { flex: 1; min-width: 0; }
+  #rooms span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #rooms span + span { color: var(--dim); font-size: .85rem; }
+  .unread span { font-weight: 700; color: var(--fg) !important; }
+  .dot { width: .55rem; height: .55rem; border-radius: 50%; background: #3797f0; }
+  .avatar { width: 2.9rem; height: 2.9rem; border-radius: 50%; background: var(--soft) center / cover; display: grid; place-items: center; flex: none; }
+  #back { display: none; }
+  #msgs { flex: 1; overflow-y: auto; padding: .8rem; display: flex; flex-direction: column; gap: 2px; }
+  .empty { margin: auto; color: var(--dim); }
+  .msg { display: flex; flex-direction: column; align-items: flex-start; max-width: 75%; }
+  .msg.mine { align-self: flex-end; align-items: flex-end; }
+  .bubble { background: var(--soft); border-radius: 18px; padding: .5rem .8rem; white-space: pre-wrap; overflow-wrap: anywhere; cursor: pointer; max-width: 100%; }
+  .mine .bubble { background: var(--mine); color: #fff; }
+  .bubble.media { background: none; padding: 0; }
+  .bubble img, .bubble video { display: block; max-width: 100%; max-height: 22rem; border-radius: 18px; }
+  .quote, .meta { font-size: .75rem; color: var(--dim); margin: .15rem .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .stamp { align-self: center; font-size: .72rem; color: var(--dim); margin: .8rem 0 .4rem; }
+  .reactions { background: var(--soft); border-radius: 999px; padding: 0 .4rem; margin-top: -.3rem; font-size: .8rem; }
+  .actions { display: flex; flex-wrap: wrap; font-size: .85rem; }
+  #hint, #status { font-size: .75rem; color: var(--dim); text-align: center; padding: .2rem .5rem; }
+  #context { display: flex; align-items: center; justify-content: space-between; padding: 0 1rem; font-size: .8rem; color: var(--dim); }
+  #send { display: flex; gap: .4rem; padding: .5rem .8rem .8rem; align-items: flex-end; }
+  #send textarea { flex: 1; resize: none; max-height: 8rem; field-sizing: content; }
+  @media (max-width: 700px) {
+    #app { grid-template-columns: 1fr; }
+    #app section, #app.open aside { display: none; }
+    #app.open section { display: flex; }
+    #back { display: block; }
+  }
 </style>
+
 <form id="login">
+  <h2>Direct</h2>
   <input name="user" value="aarav" aria-label="Username" autocomplete="username">
   <input name="password" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password">
   <button>Log in</button>
 </form>
-<form id="bar" hidden>
-  <button type="button" id="bot">Bridge bot</button>
-  <button type="button" id="read">Mark as read</button>
-</form>
-<div id="status" role="status"></div>
-<main hidden>
-  <nav id="rooms" aria-label="Chats"></nav>
-  <section>
+
+<div id="app" hidden>
+  <aside>
+    <header>
+      <b>Direct</b>
+      <button id="incognito" title="Incognito: read without sending Seen or typing">Incognito</button>
+      <button id="new" title="New message" aria-label="New message">✎</button>
+      <button id="bot" title="Instagram connection" aria-label="Instagram connection">⚙</button>
+    </header>
+    <div id="rooms"></div>
+  </aside>
+  <section aria-label="Conversation">
+    <header>
+      <button id="back" aria-label="Back to chats">‹</button>
+      <b id="name"></b>
+      <button id="read" hidden>Mark as read</button>
+    </header>
     <div id="msgs" aria-live="polite"></div>
-    <form id="send">
-      <input name="text" placeholder="Reply (also marks the chat as seen)" aria-label="Reply, also marks the chat as seen" autocomplete="off">
-      <button>Send</button>
+    <div id="hint"></div>
+    <div id="context" hidden><span></span><button type="button" aria-label="Cancel">✕</button></div>
+    <form id="send" hidden>
+      <button type="button" id="attach" aria-label="Send photo, video or file">＋</button>
+      <input type="file" id="file" hidden>
+      <textarea name="text" rows="1" placeholder="Message…" aria-label="Message" maxlength="1000"></textarea>
+      <button aria-label="Send">Send</button>
     </form>
+    <div id="status" role="status"></div>
   </section>
-</main>
+</div>
+
 <script>
-// Rule: the only receipt this app ever sends is from the "Mark as read" button.
-// Never call /typing or /read_markers: the bridge would pass them to Instagram.
+// Incognito rule: receipts and typing are sent ONLY by markRead() and sendTyping(), both gated here.
+// Never call /read_markers. The bridge passes public m.read and typing on to Instagram.
 const $ = id => document.getElementById(id);
 const BOT = '@instagrambot:localhost';
+const EMOJI = ['❤️', '😂', '😮', '😢', '🔥', '👍'];
 const rooms = new Map(), blobs = new Map();
-let token = sessionStorage.token, me = sessionStorage.me, current;
+let token = sessionStorage.token, me = sessionStorage.me;
+let current, selected, replying, editing, typedAt = 0, txn = 0;
+
+const incognito = () => localStorage.incognito !== 'off';  // on unless switched off
 
 async function api(path, method = 'GET', body) {
-  const res = await fetch('/_matrix/client/' + path, {
+  const res = await fetch('/_matrix/' + path, {
     method,
     headers: token ? { Authorization: 'Bearer ' + token } : {},
-    body: body && JSON.stringify(body),
+    body: body instanceof Blob ? body : body && JSON.stringify(body),
   });
   if (res.status === 401 && token) { sessionStorage.clear(); location.reload(); }
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || res.status);
   return data;
 }
-const roomPath = id => 'v3/rooms/' + encodeURIComponent(id);
+const roomPath = id => 'client/v3/rooms/' + encodeURIComponent(id);
+const enc = encodeURIComponent;
+const txnId = () => `${Date.now()}.${txn++}`;
 const report = e => { $('status').textContent = e.message; };
+const run = fn => async (...args) => { try { await fn(...args); } catch (e) { report(e); } };
+
+const newRoom = () => ({ members: new Map(), events: new Map(), reactions: new Map(), seen: {}, typing: [], unread: 0, ts: 0 });
 
 function addEvent(room, ev) {
-  const c = ev.content || {};
+  const c = ev.content || {}, rel = c['m.relates_to'];
+  if (ev.type === 'm.room.create') room.space = c.type === 'm.space';
   if (ev.type === 'm.room.name') room.name = c.name;
+  if (ev.type === 'm.room.avatar') room.avatar = c.url;
   if (ev.type === 'm.room.member') room.members.set(ev.state_key, c);
-  if (ev.type === 'm.room.redaction') room.events.delete(ev.redacts || c.redacts);
+  if (ev.type === 'm.room.redaction') {
+    const gone = ev.redacts || c.redacts;
+    room.events.delete(gone);
+    room.reactions.delete(gone);
+  }
+  if (ev.type === 'm.reaction' && rel) room.reactions.set(ev.event_id, ev);
   if (ev.type !== 'm.room.message' && ev.type !== 'm.sticker') return;
-  const rel = c['m.relates_to'];
   if (rel?.rel_type === 'm.replace') {
     const old = room.events.get(rel.event_id);
-    if (old && c['m.new_content']) old.content = c['m.new_content'];
-  } else if (c.body) room.events.set(ev.event_id, ev);
+    if (old && old.sender === ev.sender && c['m.new_content']) {
+      old.content = { ...c['m.new_content'], 'm.relates_to': old.content['m.relates_to'] };
+      old.edited = true;
+    }
+  } else if (c.body) {
+    room.events.set(ev.event_id, ev);
+    room.ts = Math.max(room.ts, ev.origin_server_ts);
+  }
 }
 
 function apply(sync) {
   for (const [id, data] of Object.entries(sync.rooms?.join || {})) {
-    const room = rooms.get(id) || { members: new Map(), events: new Map(), unread: 0, ts: 0 };
+    const room = rooms.get(id) || newRoom();
     rooms.set(id, room);
     for (const ev of data.state?.events || []) addEvent(room, ev);
+    room.prev ??= data.timeline?.prev_batch;
     for (const ev of data.timeline?.events || []) {
       addEvent(room, ev);
       room.last = ev.event_id;
-      room.ts = ev.origin_server_ts;
+    }
+    for (const ev of data.ephemeral?.events || []) {
+      if (ev.type === 'm.typing') room.typing = ev.content.user_ids.filter(u => u !== me);
+      if (ev.type === 'm.receipt') {
+        for (const [eventId, types] of Object.entries(ev.content)) {
+          for (const user of Object.keys(types['m.read'] || {})) room.seen[user] = eventId;
+        }
+      }
     }
     room.unread = data.unread_notifications?.notification_count ?? room.unread;
   }
   for (const id of Object.keys(sync.rooms?.leave || {})) rooms.delete(id);
 }
 
-function title(room) {
-  if (room.name) return room.name;
-  const others = [...room.members].filter(([u, m]) => u !== me && u !== BOT && m.membership === 'join');
-  return others.map(([u, m]) => m.displayname || u).join(', ') || (room.members.has(BOT) ? 'Bridge bot' : 'Chat');
+async function markRead(id) {
+  const room = rooms.get(id);
+  if (!room?.last || room.marked === room.last) return;
+  await api(`${roomPath(id)}/receipt/m.read/${enc(room.last)}`, 'POST', {});
+  room.marked = room.last;
+  room.unread = 0;
 }
+
+async function sendTyping(typing) {
+  if (incognito() || !current || (typing && Date.now() - typedAt < 4000)) return;
+  typedAt = typing ? Date.now() : 0;
+  await api(`${roomPath(current)}/typing/${enc(me)}`, 'PUT', typing ? { typing, timeout: 8000 } : { typing });
+}
+
+// Outside incognito this behaves like a normal DM app: looking at a chat marks it seen.
+async function autoRead() {
+  const room = rooms.get(current);
+  const looking = document.visibilityState === 'visible';
+  if (!incognito() && looking && room?.unread) await markRead(current);
+}
+
+const others = room => [...room.members].filter(([u, m]) => u !== me && u !== BOT && m.membership === 'join');
+const who = (room, user) => room.members.get(user)?.displayname || user;
+function title(room) {
+  return room.name || others(room).map(([u]) => who(room, u)).join(', ') || (room.members.has(BOT) ? 'Instagram connection' : 'Chat');
+}
+const isBotRoom = room => !room.name && room.members.has(BOT) && room.members.size === 2;
 
 // Media needs the token, so <img src> cannot point at the server directly.
 function media(mxc) {
@@ -106,53 +209,211 @@ function media(mxc) {
   return blobs.get(mxc);
 }
 
-function message(room, ev) {
-  const c = ev.content, p = document.createElement('p'), who = document.createElement('small');
-  who.textContent = (room.members.get(ev.sender)?.displayname || ev.sender) + ' · ' +
-    new Date(ev.origin_server_ts).toLocaleString() + '\n';
-  p.append(who, c.body);  // text nodes only: a DM must never run as HTML
-  if (c.url?.startsWith('mxc://')) {
-    const kind = c.msgtype === 'm.video' ? 'video' : c.msgtype === 'm.audio' ? 'audio' :
-      c.msgtype === 'm.image' || ev.type === 'm.sticker' ? 'img' : 'a';
-    const el = document.createElement(kind);
-    if (kind === 'video' || kind === 'audio') el.controls = true;
-    if (kind === 'img') el.alt = c.body;
-    if (kind === 'a') { el.textContent = ' download'; el.download = c.body; }
-    media(c.url).then(url => { el[kind === 'a' ? 'href' : 'src'] = url; }, report);
-    p.append(el);
-  }
-  return p;
+// Everything from a DM goes in as a text node: it must never run as HTML.
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children);
+  return node;
+}
+function button(label, onclick) {
+  const b = el('button', '', label);
+  b.type = 'button';
+  b.onclick = onclick;
+  return b;
 }
 
-function render(chatChanged) {
-  $('rooms').replaceChildren(...[...rooms].sort((a, b) => b[1].ts - a[1].ts).map(([id, room]) => {
-    const b = document.createElement('button');
-    b.textContent = title(room) + (room.unread ? ` (${room.unread})` : '');
-    if (id === current) b.setAttribute('aria-current', 'true');
-    b.onclick = () => { current = id; render(true); };
+const plain = body => body.replace(/^(> .*\n)+\n/, '');  // drop Matrix reply fallback
+const preview = ev => ev.content.msgtype === 'm.image' ? 'Photo' : ev.content.msgtype === 'm.video' ? 'Video' : plain(ev.content.body);
+const sorted = room => [...room.events.values()].sort((a, b) => a.origin_server_ts - b.origin_server_ts);
+
+function bubble(ev) {
+  const c = ev.content;
+  if (!c.url?.startsWith('mxc://')) return el('div', 'bubble', plain(c.body));
+  const tag = c.msgtype === 'm.video' ? 'video' : c.msgtype === 'm.audio' ? 'audio' :
+    c.msgtype === 'm.image' || ev.type === 'm.sticker' ? 'img' : 'a';
+  const file = el(tag);
+  if (tag === 'video' || tag === 'audio') file.controls = true;
+  if (tag === 'img') file.alt = c.body;
+  if (tag === 'a') { file.append('📎 ' + c.body); file.download = c.body; }
+  media(c.url).then(url => { file[tag === 'a' ? 'href' : 'src'] = url; }, report);
+  return el('div', tag === 'a' || tag === 'audio' ? 'bubble' : 'bubble media', file);
+}
+
+function message(room, ev, reactions, seen) {
+  const mine = ev.sender === me;
+  const quoted = room.events.get(ev.content['m.relates_to']?.['m.in_reply_to']?.event_id);
+  // rebuild a message only when something shown on it changed, so videos keep playing
+  const key = JSON.stringify([ev.content, reactions.map(r => r.content['m.relates_to'].key), seen,
+    selected === ev.event_id, quoted?.content.body, who(room, ev.sender)]);
+  if (ev.key === key) return ev.node;
+
+  const node = el('div', mine ? 'msg mine' : 'msg');
+  if (!mine && others(room).length > 1) node.append(el('div', 'meta', who(room, ev.sender)));
+  if (quoted) node.append(el('div', 'quote', '↪ ' + preview(quoted)));
+  const body = bubble(ev);
+  body.tabIndex = 0;
+  body.onclick = () => { selected = selected === ev.event_id ? null : ev.event_id; render(); };
+  body.onkeydown = e => { if (e.key === 'Enter') body.onclick(); };
+  node.append(body);
+  if (reactions.length) node.append(el('div', 'reactions', reactions.map(r => r.content['m.relates_to'].key).join('')));
+  if (selected === ev.event_id) {
+    const actions = el('div', 'actions', ...EMOJI.map(e => button(e, run(() => react(ev, e)))),
+      button('Reply', () => setContext(ev, null)));
+    if (mine && ev.content.msgtype === 'm.text') actions.append(button('Edit', () => setContext(null, ev)));
+    if (mine) actions.append(button('Unsend', run(() => unsend(ev.event_id))));
+    node.append(actions, el('div', 'meta', new Date(ev.origin_server_ts).toLocaleString()));
+  }
+  if (ev.edited || seen) node.append(el('div', 'meta', [ev.edited && 'Edited', seen && 'Seen'].filter(Boolean).join(' · ')));
+  Object.assign(ev, { key, node });
+  return node;
+}
+
+function renderList() {
+  const list = [...rooms].filter(([, r]) => !r.space && !isBotRoom(r)).sort((a, b) => b[1].ts - a[1].ts);
+  const items = list.map(([id, room]) => {
+    const last = sorted(room).at(-1), avatar = el('span', 'avatar');
+    const picture = room.avatar || (others(room).length === 1 && others(room)[0][1].avatar_url);
+    avatar.textContent = title(room).slice(0, 1).toUpperCase();
+    if (picture) media(picture).then(url => { avatar.style.backgroundImage = `url(${url})`; avatar.textContent = ''; }, () => {});
+    const b = button('', () => openRoom(id));
+    b.replaceChildren(avatar, el('div', '', el('span', '', title(room)),
+      el('span', '', last ? (last.sender === me ? 'You: ' : '') + preview(last) : '')));
+    if (room.unread) { b.className = 'unread'; b.append(el('span', 'dot')); }
+    b.setAttribute('aria-current', id === current);
     return b;
-  }));
-  if (chatChanged === false) return;
+  });
+  $('rooms').replaceChildren(...(items.length ? items : [el('p', 'empty', 'No chats yet. Press ⚙ to connect Instagram.')]));
+  const unread = list.filter(([, r]) => r.unread).length;
+  document.title = unread ? `(${unread}) Direct` : 'Direct';
+}
+
+function renderChat(toEnd) {
   const room = rooms.get(current), box = $('msgs');
-  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 50;
-  box.replaceChildren(...(room ? [...room.events.values()].map(ev => message(room, ev)) : []));
-  if (chatChanged || atEnd) box.scrollTop = box.scrollHeight;
+  $('send').hidden = !room;
+  $('app').classList.toggle('open', !!room);
+  $('name').textContent = room ? title(room) : '';
+  $('read').hidden = !room || !incognito() || !room.unread;
+  $('hint').textContent = !room ? '' : room.typing.length ? 'typing…' :
+    incognito() ? 'Incognito: reading is invisible. Replying or reacting marks the chat as seen.' : '';
+  if (!room) return box.replaceChildren(el('p', 'empty', 'Select a chat'));
+
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const events = sorted(room), seenIds = new Set(others(room).map(([u]) => room.seen[u]));
+  const lastSeen = events.findLastIndex(e => seenIds.has(e.event_id));
+  const lastMine = events.findLast(e => e.sender === me);
+  const seenOn = lastMine && lastSeen >= events.indexOf(lastMine) ? lastMine : null;
+
+  const nodes = [];
+  if (room.prev) nodes.push(room.older ??= button('Load earlier messages', run(loadOlder)));
+  let previous = 0;
+  for (const ev of events) {
+    if (ev.origin_server_ts - previous > 3600e3) {
+      ev.stamp ??= el('div', 'stamp', new Date(ev.origin_server_ts).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }));
+      nodes.push(ev.stamp);
+    }
+    previous = ev.origin_server_ts;
+    const reactions = [...room.reactions.values()].filter(r => r.content['m.relates_to'].event_id === ev.event_id);
+    nodes.push(message(room, ev, reactions, ev === seenOn));
+  }
+  // only touch nodes that moved: re-inserting a <video> would stop it
+  nodes.forEach((node, i) => { if (box.children[i] !== node) box.insertBefore(node, box.children[i] || null); });
+  while (box.children.length > nodes.length) box.lastChild.remove();
+  if (toEnd || atEnd) box.scrollTop = box.scrollHeight;
+}
+
+function render(toEnd) { renderList(); renderChat(toEnd); }
+
+function openRoom(id) {
+  current = id;
+  selected = null;
+  setContext();
+  render(true);
+  run(autoRead)();
+}
+
+function setContext(reply, edit) {
+  replying = reply;
+  editing = edit;
+  const input = $('send').text;
+  if (edit) input.value = edit.content.body;
+  $('context').hidden = !reply && !edit;
+  $('context').firstChild.textContent = edit ? 'Editing message' : reply ? 'Replying to: ' + preview(reply).slice(0, 80) : '';
+  if (reply || edit) input.focus();
+}
+
+const send = (type, content) => api(`${roomPath(current)}/send/${type}/${txnId()}`, 'PUT', content);
+const unsend = id => api(`${roomPath(current)}/redact/${enc(id)}/${txnId()}`, 'PUT', {});
+
+// Instagram allows one reaction per person, so replace mine; tapping it again removes it.
+async function react(ev, key) {
+  const mine = [...rooms.get(current).reactions].find(([, r]) => r.sender === me && r.content['m.relates_to'].event_id === ev.event_id);
+  if (mine) await unsend(mine[0]);
+  if (mine?.[1].content['m.relates_to'].key !== key) {
+    await send('m.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: ev.event_id, key } });
+  }
+  selected = null;
+}
+
+async function sendText(body) {
+  const content = { msgtype: 'm.text', body };
+  if (editing) {
+    await send('m.room.message', { msgtype: 'm.text', body: '* ' + body, 'm.new_content': content,
+      'm.relates_to': { rel_type: 'm.replace', event_id: editing.event_id } });
+  } else {
+    if (replying) content['m.relates_to'] = { 'm.in_reply_to': { event_id: replying.event_id } };
+    await send('m.room.message', content);
+  }
+}
+
+async function sendFile(file) {
+  if (file.size > 25e6) throw new Error('Instagram limits files to 25 MB');
+  const kind = file.type.split('/')[0];
+  const { content_uri } = await api('media/v3/upload?filename=' + enc(file.name), 'POST', file);
+  await send('m.room.message', {
+    msgtype: ['image', 'video', 'audio'].includes(kind) ? 'm.' + kind : 'm.file',
+    body: file.name, url: content_uri, info: { mimetype: file.type, size: file.size },
+  });
+}
+
+async function loadOlder() {
+  const id = current, room = rooms.get(id);
+  const page = await api(`${roomPath(id)}/messages?dir=b&limit=50&from=${enc(room.prev)}`);
+  const gone = new Set();
+  // oldest first, so edits and unsends find their message
+  for (const ev of page.chunk.reverse()) {
+    if (ev.unsigned?.redacted_because) gone.add(ev.event_id);
+    else addEvent(room, ev);
+  }
+  room.prev = page.chunk.length ? page.end : null;
+  render();
+}
+
+async function botRoom() {
+  const found = [...rooms].find(([, r]) => isBotRoom(r))?.[0];
+  if (found) return found;
+  const { room_id } = await api('client/v3/createRoom', 'POST', { invite: [BOT], is_direct: true, preset: 'trusted_private_chat' });
+  if (!rooms.has(room_id)) rooms.set(room_id, Object.assign(newRoom(), { members: new Map([[BOT, {}], [me, {}]]) }));
+  return room_id;
 }
 
 async function start() {
   $('login').hidden = true;
-  $('bar').hidden = document.querySelector('main').hidden = false;
-  const filter = encodeURIComponent(JSON.stringify({ room: { timeline: { limit: 50 } } }));
+  $('app').hidden = false;
+  render();
+  const filter = enc(JSON.stringify({ room: { timeline: { limit: 50 } } }));
   let since = '';
   for (;;) {
     try {
-      const sync = await api(`v3/sync?filter=${filter}&timeout=30000` + (since && `&since=${since}`));
+      const sync = await api(`client/v3/sync?filter=${filter}&timeout=30000` + (since && `&since=${since}`));
       // the server is private (no signup, no federation), so every invite is from the bridge or you
       for (const id of Object.keys(sync.rooms?.invite || {})) await api(roomPath(id) + '/join', 'POST', {});
       apply(sync);
       since = sync.next_batch;
       $('status').textContent = '';
-      render(current in (sync.rooms?.join || {}) ? null : false);
+      renderList();
+      if (current in (sync.rooms?.join || {})) renderChat();
+      await autoRead();
     } catch (e) {
       report(e);
       await new Promise(r => setTimeout(r, 3000));
@@ -160,47 +421,61 @@ async function start() {
   }
 }
 
-$('login').onsubmit = async e => {
+$('login').onsubmit = run(async e => {
   e.preventDefault();
-  const f = e.target;
+  const f = $('login');
   try {
-    const data = await api('v3/login', 'POST', { type: 'm.login.password',
+    const data = await api('client/v3/login', 'POST', { type: 'm.login.password',
       identifier: { type: 'm.id.user', user: f.user.value }, password: f.password.value });
     token = sessionStorage.token = data.access_token;
     me = sessionStorage.me = data.user_id;
     start();
-  } catch (err) { report(err); }
-};
+  } catch (err) { alert(err.message); }
+});
 
-$('read').onclick = async () => {
-  const room = rooms.get(current);
-  if (!room) return;
-  try {
-    await api(`${roomPath(current)}/receipt/m.read/${encodeURIComponent(room.last)}`, 'POST', {});
-    room.unread = 0;
-    render(false);
-  } catch (err) { report(err); }
+function showMode() { $('incognito').setAttribute('aria-pressed', incognito()); }
+$('incognito').onclick = () => {
+  localStorage.incognito = incognito() ? 'off' : 'on';
+  current = null;  // leave the chat, so switching modes never marks it seen by itself
+  showMode();
+  render();
 };
+showMode();
 
-$('bot').onclick = async () => {
-  let id = [...rooms].find(([, r]) => !r.name && r.members.has(BOT) && r.members.size === 2)?.[0];
-  try {
-    id ||= (await api('v3/createRoom', 'POST',
-      { invite: [BOT], is_direct: true, preset: 'trusted_private_chat' })).room_id;
-    current = id;
-    render(true);
-  } catch (err) { report(err); }
-};
+$('back').onclick = () => { current = null; render(); };
+$('read').onclick = run(async () => { await markRead(current); render(); });
+$('bot').onclick = run(async () => openRoom(await botRoom()));
+$('new').onclick = run(async () => {
+  const name = prompt('Instagram username to message')?.trim().replace(/^@/, '');
+  if (!name) return;
+  openRoom(await botRoom());
+  await send('m.room.message', { msgtype: 'm.text', body: 'start-chat ' + name });
+});
+$('context').lastElementChild.onclick = () => { if (editing) $('send').text.value = ''; setContext(); };
+$('attach').onclick = () => $('file').click();
+$('file').onchange = run(async () => {
+  const file = $('file').files[0];
+  $('file').value = '';
+  if (!file) return;
+  $('status').textContent = 'Sending…';
+  await sendFile(file);
+  $('status').textContent = '';
+});
 
-$('send').onsubmit = async e => {
+$('send').onsubmit = run(async e => {
   e.preventDefault();
-  const input = e.target.text, body = input.value.trim();
+  const input = $('send').text, body = input.value.trim();
   if (!body || !current) return;
-  try {
-    await api(`${roomPath(current)}/send/m.room.message/${Date.now()}`, 'PUT', { msgtype: 'm.text', body });
-    input.value = '';
-  } catch (err) { report(err); }
+  input.value = '';
+  try { await sendText(body); } catch (err) { input.value = body; throw err; }
+  setContext();
+  await sendTyping(false);
+});
+$('send').text.onkeydown = e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('send').requestSubmit(); }
 };
+$('send').text.oninput = run(() => sendTyping($('send').text.value !== ''));
+document.onvisibilitychange = run(autoRead);
 
 if (token) start();
 </script>

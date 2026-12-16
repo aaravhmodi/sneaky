@@ -1,0 +1,45 @@
+// node test.mjs : runs the page's script against a fake DOM and server.
+// The check that matters: in incognito, nothing tells Instagram you looked or are typing.
+import assert from 'node:assert';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const code = readFileSync(new URL('index.html', import.meta.url), 'utf8').split('<script>')[1].split('</script>')[0];
+const fake = () => new Proxy(function () {}, {
+  get: (t, k) => k in t ? t[k] : k === 'then' ? undefined : (t[k] = fake()),
+  apply: () => fake(),
+});
+const calls = [];
+const context = {
+  document: Object.assign(fake(), { visibilityState: 'visible' }),
+  localStorage: {}, sessionStorage: { me: '@me:localhost' }, Blob,
+  fetch: async path => { calls.push(path); return { ok: true, status: 200, json: async () => ({}) }; },
+};
+vm.createContext(context);
+vm.runInContext(code, context);
+const js = src => vm.runInContext(src, context);
+
+js(`apply({ rooms: { join: { '!a': { unread_notifications: { notification_count: 1 }, timeline: { events: [
+  { type: 'm.room.message', event_id: '$1', sender: '@ig:localhost', origin_server_ts: 1, content: { msgtype: 'm.text', body: 'hi' } },
+] } } } } }); current = '!a';`);
+
+await js('autoRead()');
+await js('sendTyping(true)');
+assert.deepEqual(calls, [], 'incognito must not send receipts or typing');
+
+await js(`markRead('!a')`);
+assert.match(calls.pop(), /receipt\/m\.read\/%241$/, 'Mark as read sends the receipt');
+
+context.localStorage.incognito = 'off';
+js(`rooms.get('!a').unread = 1; rooms.get('!a').marked = null;`);
+await js('autoRead()');
+await js('sendTyping(true)');
+assert.equal(calls.length, 2, 'normal mode sends both');
+
+js(`apply({ rooms: { join: { '!a': { timeline: { events: [
+  { type: 'm.room.message', event_id: '$2', sender: '@evil:localhost', origin_server_ts: 2,
+    content: { body: '* forged', 'm.new_content': { body: 'forged' }, 'm.relates_to': { rel_type: 'm.replace', event_id: '$1' } } },
+  { type: 'm.room.redaction', event_id: '$3', redacts: '$none', content: {} },
+] } } } } })`);
+assert.equal(js(`rooms.get('!a').events.get('$1').content.body`), 'hi', 'only the sender can edit a message');
+console.log('ok');
