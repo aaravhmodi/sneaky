@@ -12,9 +12,10 @@ const fake = () => new Proxy(function () {}, {
 const calls = [];
 const context = {
   document: Object.assign(fake(), { visibilityState: 'visible', querySelectorAll: () => [],
-    getElementById: () => Object.assign(fake(), { children: [fake(), fake()] }) }),
+    getElementById: id => Object.assign(fake(), { children: id === 'today' ? [fake(), fake()] : [],
+      scrollHeight: 0, scrollTop: 0, clientHeight: 0 }) }),
   localStorage: { me: '@me:localhost' }, Blob,
-  window: {}, history: fake(), setInterval: () => 0, matchMedia: () => ({ matches: false }),
+  window: {}, history: fake(), setInterval: () => 0, setTimeout: () => 1, clearTimeout: () => {}, matchMedia: () => ({ matches: false }),
   fetch: async path => { calls.push(path); return { ok: true, status: 200, json: async () => ({}) }; },
 };
 vm.createContext(context);
@@ -31,6 +32,15 @@ assert.deepEqual(calls, [], 'incognito must not send receipts or typing');
 
 await js(`markRead('!a')`);
 assert.match(calls.pop(), /receipt\/m\.read\/%241$/, 'Mark as read sends the receipt');
+
+js(`const msg = rooms.get('!a').events.get('$1'); rooms.get('!a').unread = 1;`);
+await js('tap(msg)');
+await js('tap(msg)');
+assert.deepEqual(calls, [], 'a double-tap on an unread chat must not react in incognito');
+js(`rooms.get('!a').unread = 0;`);
+await js('tap(msg)');
+await js('tap(msg)');
+assert.match(calls.pop(), /send\/m\.reaction/, 'double-tap hearts once read');
 
 context.localStorage.incognito = 'off';
 js(`rooms.get('!a').unread = 1; rooms.get('!a').marked = null;`);

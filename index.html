@@ -55,8 +55,17 @@
   .bubble img, .bubble video { display: block; max-width: 100%; max-height: 22rem; border-radius: 18px; }
   .quote, .meta { font-size: .75rem; color: var(--dim); margin: .15rem .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .stamp { align-self: center; font-size: .72rem; color: var(--dim); margin: .8rem 0 .4rem; }
-  .reactions { background: var(--soft); border-radius: 999px; padding: 0 .4rem; margin-top: -.3rem; font-size: .8rem; }
-  .actions { display: flex; flex-wrap: wrap; font-size: .85rem; }
+  .line { display: flex; align-items: center; gap: .6rem; max-width: 100%; }
+  .line .bubble { min-width: 0; }
+  .mine .line { flex-direction: row-reverse; }
+  .reactions { flex: none; font-size: .85rem; }
+  .bubble { touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .chosen .bubble { outline: 1px solid var(--dim); outline-offset: 4px; }
+  #actions { border-top: 1px solid #8883; padding: .3rem .8rem; }
+  #actions div { display: flex; justify-content: space-around; }
+  #actions .emoji button { font-size: 1.8rem; min-width: 48px; min-height: 48px; padding: 0; }
+  #actions .emoji [aria-pressed=true] { background: #8884; }
+  #actions p { margin: .2rem 0; text-align: center; font-size: .75rem; color: var(--dim); }
   #hint, #status { font-size: .75rem; color: var(--dim); text-align: center; padding: .2rem .5rem; }
   #context { display: flex; align-items: center; justify-content: space-between; padding: 0 1rem; font-size: .8rem; color: var(--dim); }
   #send { display: flex; gap: .4rem; padding: .5rem .8rem .8rem; align-items: flex-end; }
@@ -124,8 +133,6 @@
     </label>
     <div id="rooms"></div>
     <div id="prefs">
-      <button type="button" data-look="classic">classic</button>
-      <button type="button" data-look="minimal">minimal</button>
       <button type="button" id="logout">log out</button>
     </div>
   </aside>
@@ -137,6 +144,7 @@
     </header>
     <div id="msgs" aria-live="polite"></div>
     <div id="hint"></div>
+    <div id="actions" hidden></div>
     <div id="context" hidden><span></span><button type="button" aria-label="Cancel">✕</button></div>
     <form id="send" hidden>
       <button type="button" id="attach" aria-label="Send photo, video or file">＋</button>
@@ -310,25 +318,62 @@ function message(room, ev, reactions, seen) {
     selected === ev.event_id, quoted?.content.body, who(room, ev.sender)]);
   if (ev.key === key) return ev.node;
 
-  const node = el('div', mine ? 'msg mine' : 'msg');
+  const node = el('div', (mine ? 'msg mine' : 'msg') + (selected === ev.event_id ? ' chosen' : ''));
   if (!mine && others(room).length > 1) node.append(el('div', 'meta', who(room, ev.sender)));
   if (quoted) node.append(el('div', 'quote', '↪ ' + preview(quoted)));
   const body = bubble(ev);
   body.tabIndex = 0;
-  body.onclick = () => { selected = selected === ev.event_id ? null : ev.event_id; render(); };
-  body.onkeydown = e => { if (e.key === 'Enter') body.onclick(); };
-  node.append(body);
-  if (reactions.length) node.append(el('div', 'reactions', reactions.map(r => r.content['m.relates_to'].key).join('')));
-  if (selected === ev.event_id) {
-    const actions = el('div', 'actions', ...EMOJI.map(e => button(e, run(() => react(ev, e)))),
-      button('Reply', () => setContext(ev, null)));
-    if (mine && ev.content.msgtype === 'm.text') actions.append(button('Edit', () => setContext(null, ev)));
-    if (mine) actions.append(button('Unsend', run(() => unsend(ev.event_id))));
-    node.append(actions, el('div', 'meta', new Date(ev.origin_server_ts).toLocaleString()));
-  }
+  body.onclick = () => tap(ev);
+  body.onkeydown = e => { if (e.key === 'Enter') choose(ev.event_id); };
+  const line = el('div', 'line', body);
+  if (reactions.length) line.append(el('span', 'reactions', reactions.map(r => r.content['m.relates_to'].key).join('')));
+  node.append(line);
   if (ev.edited || seen) node.append(el('div', 'meta', [ev.edited && 'Edited', seen && 'Seen'].filter(Boolean).join(' · ')));
   Object.assign(ev, { key, node });
   return node;
+}
+
+function choose(id) {
+  selected = selected === id ? null : id;
+  render();
+}
+
+// Double-tap hearts, single tap opens the bar. Reacting shows "Seen", so in incognito
+// a double-tap on a chat you have not marked read only opens the bar.
+let tapped, tapTimer;
+function tap(ev) {
+  if (tapped === ev.event_id) {
+    clearTimeout(tapTimer);
+    tapped = null;
+    if (incognito() && rooms.get(current).unread) return choose(ev.event_id);
+    return run(react)(ev, EMOJI[0]);
+  }
+  clearTimeout(tapTimer);
+  tapped = ev.event_id;
+  tapTimer = setTimeout(() => { tapped = null; choose(ev.event_id); }, 250);
+}
+
+const bare = key => key?.replace(/\uFE0F/g, '');  // Instagram may drop the emoji variation selector
+const myReaction = (room, id) => [...room.reactions].find(([, r]) => r.sender === me && r.content['m.relates_to'].event_id === id);
+
+function renderActions(room) {
+  const ev = room?.events.get(selected);
+  $('actions').hidden = !ev;
+  if (!ev) return;
+  const mine = bare(myReaction(room, ev.event_id)?.[1].content['m.relates_to'].key);
+  const emoji = el('div', 'emoji', ...EMOJI.map(e => {
+    const b = button(e, run(() => react(ev, e)));
+    b.setAttribute('aria-pressed', bare(e) === mine);
+    return b;
+  }));
+  const more = el('div', '', button('reply', () => { setContext(ev, null); choose(ev.event_id); }));
+  if (ev.sender === me) {
+    if (ev.content.msgtype === 'm.text') more.append(button('edit', () => { setContext(null, ev); choose(ev.event_id); }));
+    more.append(button('unsend', run(async () => { await unsend(ev.event_id); choose(ev.event_id); })));
+  }
+  more.append(button('close', () => choose(ev.event_id)));
+  const warning = incognito() && room.unread ? [el('p', '', 'reacting or replying will show “seen”')] : [];
+  $('actions').replaceChildren(...warning, emoji, more);
 }
 
 function renderList() {
@@ -359,6 +404,7 @@ function renderChat(toEnd) {
   $('hint').textContent = !room ? '' : room.typing.length ? 'typing…' :
     incognito() ? 'Incognito is on: they can’t tell you’re reading. Replying or reacting marks the chat as seen.' :
     'Incognito is off: they can see when you read and type.';
+  renderActions(room);
   if (!room) return box.replaceChildren(el('p', 'empty', 'Select a chat'));
 
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -416,12 +462,13 @@ const unsend = id => api(`${roomPath(current)}/redact/${enc(id)}/${txnId()}`, 'P
 
 // Instagram allows one reaction per person, so replace mine; tapping it again removes it.
 async function react(ev, key) {
-  const mine = [...rooms.get(current).reactions].find(([, r]) => r.sender === me && r.content['m.relates_to'].event_id === ev.event_id);
+  const mine = myReaction(rooms.get(current), ev.event_id);
   if (mine) await unsend(mine[0]);
-  if (mine?.[1].content['m.relates_to'].key !== key) {
+  if (bare(mine?.[1].content['m.relates_to'].key) !== bare(key)) {
     await send('m.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: ev.event_id, key } });
   }
   selected = null;
+  render();
 }
 
 async function sendText(body) {
@@ -551,13 +598,8 @@ $('send').text.onkeydown = e => {
 $('send').text.oninput = run(() => sendTyping($('send').text.value !== ''));
 document.onvisibilitychange = run(autoRead);
 
-const look = () => localStorage.look === 'minimal' ? 'minimal' : 'classic';
-function showLook() {
-  document.body.classList.toggle('minimal', look() === 'minimal');
-  for (const b of document.querySelectorAll('[data-look]')) b.setAttribute('aria-pressed', b.dataset.look === look());
-}
-for (const b of document.querySelectorAll('[data-look]')) b.onclick = () => { localStorage.look = b.dataset.look; showLook(); };
-showLook();
+// classic look is hidden for now: its styles are what you get without this class
+document.body.classList.add('minimal');
 
 function tick() {
   const now = new Date(), [time, date] = $('today').children;

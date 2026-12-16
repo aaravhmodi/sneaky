@@ -18,7 +18,7 @@ bridge treats anything you send as having read the chat.
 It also does photos, video and files, replies, reactions, edit, unsend and new chats.
 Not supported: voice recording, calls, stories, message requests and notifications.
 
-Two looks, **classic** and **minimal** (text only), switch at the bottom of the chat list.
+The look is text only. Double-tap a message to ❤️ it, or tap once for more reactions.
 On a phone, install Tailscale, open the address and choose *Add to Home Screen*. The app
 stays logged in until you press **log out**.
 
