@@ -12,6 +12,8 @@ mkdir -p data/synapse data/bridge
 [ -f data/bridge/config.yaml ] || docker compose run --rm -T --no-deps bridge || true
 
 configure() {
+  # the bridge writes its files as root; hand them to the user who patches them
+  docker compose run --rm -T --no-deps --entrypoint chown bridge -R 1000:1000 /data
   docker compose run --rm -T --no-deps --user 1000:1000 -v "$PWD/data/bridge:/bridge" \
     -v "$PWD/configure.py:/configure.py:ro" --entrypoint python synapse /configure.py
 }
