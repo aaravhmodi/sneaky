@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>sneaky</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; }
+  form { display: flex; gap: .5rem; padding: .5rem; flex-wrap: wrap; }
+  input { flex: 1; min-width: 0; }
+  input, button { font: inherit; padding: .5rem; }
+  main { flex: 1; display: flex; min-height: 0; }
+  nav { width: 35%; max-width: 18rem; overflow-y: auto; border-right: 1px solid #8884; }
+  nav button { display: block; width: 100%; text-align: left; border: 0; background: none; }
+  nav button[aria-current] { background: #8883; }
+  section { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #msgs { flex: 1; overflow-y: auto; padding: .5rem; }
+  #msgs p { margin: .4rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #msgs img, #msgs video { max-width: 100%; max-height: 50vh; display: block; }
+  small { opacity: .6; }
+  [hidden] { display: none !important; }
+</style>
+<form id="login">
+  <input name="user" value="aarav" aria-label="Username" autocomplete="username">
+  <input name="password" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password">
+  <button>Log in</button>
+</form>
+<form id="bar" hidden>
+  <button type="button" id="bot">Bridge bot</button>
+  <button type="button" id="read">Mark as read</button>
+</form>
+<div id="status" role="status"></div>
+<main hidden>
+  <nav id="rooms" aria-label="Chats"></nav>
+  <section>
+    <div id="msgs" aria-live="polite"></div>
+    <form id="send">
+      <input name="text" placeholder="Reply (also marks the chat as seen)" aria-label="Reply, also marks the chat as seen" autocomplete="off">
+      <button>Send</button>
+    </form>
+  </section>
+</main>
+<script>
+// Rule: the only receipt this app ever sends is from the "Mark as read" button.
+// Never call /typing or /read_markers: the bridge would pass them to Instagram.
+const $ = id => document.getElementById(id);
+const BOT = '@instagrambot:localhost';
+const rooms = new Map(), blobs = new Map();
+let token = sessionStorage.token, me = sessionStorage.me, current;
+
+async function api(path, method = 'GET', body) {
+  const res = await fetch('/_matrix/client/' + path, {
+    method,
+    headers: token ? { Authorization: 'Bearer ' + token } : {},
+    body: body && JSON.stringify(body),
+  });
+  if (res.status === 401 && token) { sessionStorage.clear(); location.reload(); }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.status);
+  return data;
+}
+const roomPath = id => 'v3/rooms/' + encodeURIComponent(id);
+const report = e => { $('status').textContent = e.message; };
+
+function addEvent(room, ev) {
+  const c = ev.content || {};
+  if (ev.type === 'm.room.name') room.name = c.name;
+  if (ev.type === 'm.room.member') room.members.set(ev.state_key, c);
+  if (ev.type === 'm.room.redaction') room.events.delete(ev.redacts || c.redacts);
+  if (ev.type !== 'm.room.message' && ev.type !== 'm.sticker') return;
+  const rel = c['m.relates_to'];
+  if (rel?.rel_type === 'm.replace') {
+    const old = room.events.get(rel.event_id);
+    if (old && c['m.new_content']) old.content = c['m.new_content'];
+  } else if (c.body) room.events.set(ev.event_id, ev);
+}
+
+function apply(sync) {
+  for (const [id, data] of Object.entries(sync.rooms?.join || {})) {
+    const room = rooms.get(id) || { members: new Map(), events: new Map(), unread: 0, ts: 0 };
+    rooms.set(id, room);
+    for (const ev of data.state?.events || []) addEvent(room, ev);
+    for (const ev of data.timeline?.events || []) {
+      addEvent(room, ev);
+      room.last = ev.event_id;
+      room.ts = ev.origin_server_ts;
+    }
+    room.unread = data.unread_notifications?.notification_count ?? room.unread;
+  }
+  for (const id of Object.keys(sync.rooms?.leave || {})) rooms.delete(id);
+}
+
+function title(room) {
+  if (room.name) return room.name;
+  const others = [...room.members].filter(([u, m]) => u !== me && u !== BOT && m.membership === 'join');
+  return others.map(([u, m]) => m.displayname || u).join(', ') || (room.members.has(BOT) ? 'Bridge bot' : 'Chat');
+}
+
+// Media needs the token, so <img src> cannot point at the server directly.
+function media(mxc) {
+  if (!blobs.has(mxc)) blobs.set(mxc, fetch('/_matrix/client/v1/media/download/' + mxc.slice(6),
+    { headers: { Authorization: 'Bearer ' + token } })
+    .then(r => { if (!r.ok) throw new Error('media ' + r.status); return r.blob(); })
+    .then(URL.createObjectURL)
+    .catch(e => { blobs.delete(mxc); throw e; }));
+  return blobs.get(mxc);
+}
+
+function message(room, ev) {
+  const c = ev.content, p = document.createElement('p'), who = document.createElement('small');
+  who.textContent = (room.members.get(ev.sender)?.displayname || ev.sender) + ' · ' +
+    new Date(ev.origin_server_ts).toLocaleString() + '\n';
+  p.append(who, c.body);  // text nodes only: a DM must never run as HTML
+  if (c.url?.startsWith('mxc://')) {
+    const kind = c.msgtype === 'm.video' ? 'video' : c.msgtype === 'm.audio' ? 'audio' :
+      c.msgtype === 'm.image' || ev.type === 'm.sticker' ? 'img' : 'a';
+    const el = document.createElement(kind);
+    if (kind === 'video' || kind === 'audio') el.controls = true;
+    if (kind === 'img') el.alt = c.body;
+    if (kind === 'a') { el.textContent = ' download'; el.download = c.body; }
+    media(c.url).then(url => { el[kind === 'a' ? 'href' : 'src'] = url; }, report);
+    p.append(el);
+  }
+  return p;
+}
+
+function render(chatChanged) {
+  $('rooms').replaceChildren(...[...rooms].sort((a, b) => b[1].ts - a[1].ts).map(([id, room]) => {
+    const b = document.createElement('button');
+    b.textContent = title(room) + (room.unread ? ` (${room.unread})` : '');
+    if (id === current) b.setAttribute('aria-current', 'true');
+    b.onclick = () => { current = id; render(true); };
+    return b;
+  }));
+  if (chatChanged === false) return;
+  const room = rooms.get(current), box = $('msgs');
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 50;
+  box.replaceChildren(...(room ? [...room.events.values()].map(ev => message(room, ev)) : []));
+  if (chatChanged || atEnd) box.scrollTop = box.scrollHeight;
+}
+
+async function start() {
+  $('login').hidden = true;
+  $('bar').hidden = document.querySelector('main').hidden = false;
+  const filter = encodeURIComponent(JSON.stringify({ room: { timeline: { limit: 50 } } }));
+  let since = '';
+  for (;;) {
+    try {
+      const sync = await api(`v3/sync?filter=${filter}&timeout=30000` + (since && `&since=${since}`));
+      // the server is private (no signup, no federation), so every invite is from the bridge or you
+      for (const id of Object.keys(sync.rooms?.invite || {})) await api(roomPath(id) + '/join', 'POST', {});
+      apply(sync);
+      since = sync.next_batch;
+      $('status').textContent = '';
+      render(current in (sync.rooms?.join || {}) ? null : false);
+    } catch (e) {
+      report(e);
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  }
+}
+
+$('login').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    const data = await api('v3/login', 'POST', { type: 'm.login.password',
+      identifier: { type: 'm.id.user', user: f.user.value }, password: f.password.value });
+    token = sessionStorage.token = data.access_token;
+    me = sessionStorage.me = data.user_id;
+    start();
+  } catch (err) { report(err); }
+};
+
+$('read').onclick = async () => {
+  const room = rooms.get(current);
+  if (!room) return;
+  try {
+    await api(`${roomPath(current)}/receipt/m.read/${encodeURIComponent(room.last)}`, 'POST', {});
+    room.unread = 0;
+    render(false);
+  } catch (err) { report(err); }
+};
+
+$('bot').onclick = async () => {
+  let id = [...rooms].find(([, r]) => !r.name && r.members.has(BOT) && r.members.size === 2)?.[0];
+  try {
+    id ||= (await api('v3/createRoom', 'POST',
+      { invite: [BOT], is_direct: true, preset: 'trusted_private_chat' })).room_id;
+    current = id;
+    render(true);
+  } catch (err) { report(err); }
+};
+
+$('send').onsubmit = async e => {
+  e.preventDefault();
+  const input = e.target.text, body = input.value.trim();
+  if (!body || !current) return;
+  try {
+    await api(`${roomPath(current)}/send/m.room.message/${Date.now()}`, 'PUT', { msgtype: 'm.text', body });
+    input.value = '';
+  } catch (err) { report(err); }
+};
+
+if (token) start();
+</script>
+</html>
