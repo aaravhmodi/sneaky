@@ -21,7 +21,13 @@
   aside { border-right: 1px solid var(--line); }
   header { display: flex; align-items: center; gap: .5rem; padding: .6rem .8rem; border-bottom: 1px solid var(--line); min-height: 3.6rem; }
   header b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #incognito[aria-pressed=true] { background: var(--fg); color: var(--bg); font-weight: 600; }
+  #mode { display: flex; align-items: center; gap: .7rem; padding: .7rem .8rem; border-bottom: 1px solid var(--line); cursor: pointer; }
+  #mode span { flex: 1; }
+  #mode small { display: block; color: var(--dim); }
+  #incognito { appearance: none; flex: none; width: 2.9rem; height: 1.6rem; margin: 0; padding: 0; border: 0; background: #8886; cursor: pointer; position: relative; }
+  #incognito::after { content: ''; position: absolute; top: .2rem; left: .2rem; width: 1.2rem; height: 1.2rem; border-radius: 50%; background: #fff; transition: left .15s; }
+  #incognito:checked { background: #34c759; }
+  #incognito:checked::after { left: 1.5rem; }
   #rooms { overflow-y: auto; flex: 1; }
   #rooms button { display: flex; width: 100%; gap: .7rem; align-items: center; text-align: left; border-radius: 0; padding: .55rem .8rem; }
   #rooms button[aria-current=true] { background: var(--soft); }
@@ -67,10 +73,13 @@
   <aside>
     <header>
       <b>Direct</b>
-      <button id="incognito" title="Incognito: read without sending Seen or typing">Incognito</button>
       <button id="new" title="New message" aria-label="New message">✎</button>
       <button id="bot" title="Instagram connection" aria-label="Instagram connection">⚙</button>
     </header>
+    <label id="mode">
+      <span><b id="modeName"></b><small id="modeHelp"></small></span>
+      <input type="checkbox" role="switch" id="incognito" aria-label="Incognito">
+    </label>
     <div id="rooms"></div>
   </aside>
   <section aria-label="Conversation">
@@ -295,7 +304,8 @@ function renderChat(toEnd) {
   $('name').textContent = room ? title(room) : '';
   $('read').hidden = !room || !incognito() || !room.unread;
   $('hint').textContent = !room ? '' : room.typing.length ? 'typing…' :
-    incognito() ? 'Incognito: reading is invisible. Replying or reacting marks the chat as seen.' : '';
+    incognito() ? 'Incognito is on: they can’t tell you’re reading. Replying or reacting marks the chat as seen.' :
+    'Incognito is off: they can see when you read and type.';
   if (!room) return box.replaceChildren(el('p', 'empty', 'Select a chat'));
 
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -433,9 +443,14 @@ $('login').onsubmit = run(async e => {
   } catch (err) { alert(err.message); }
 });
 
-function showMode() { $('incognito').setAttribute('aria-pressed', incognito()); }
-$('incognito').onclick = () => {
-  localStorage.incognito = incognito() ? 'off' : 'on';
+function showMode() {
+  const on = incognito();
+  $('incognito').checked = on;
+  $('modeName').textContent = on ? 'Incognito is on' : 'Incognito is off';
+  $('modeHelp').textContent = on ? 'Reading doesn’t show “Seen”' : 'Opening a chat shows “Seen”';
+}
+$('incognito').onchange = () => {
+  localStorage.incognito = $('incognito').checked ? 'on' : 'off';
   current = null;  // leave the chat, so switching modes never marks it seen by itself
   showMode();
   render();
