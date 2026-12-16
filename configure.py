@@ -1,5 +1,6 @@
 """Patch the generated Synapse and bridge configs. Runs inside the Synapse image (has PyYAML)."""
 import os
+import secrets
 import shutil
 import yaml
 
@@ -12,7 +13,20 @@ def patch(path, change):
         yaml.safe_dump(cfg, f, sort_keys=False)
 
 
+PUPPET = "/data/doublepuppet.yaml"
+if not os.path.exists(PUPPET):
+    with open(PUPPET, "w") as f:
+        yaml.safe_dump({"id": "doublepuppet", "url": None, "as_token": secrets.token_hex(32),
+                        "hs_token": secrets.token_hex(32), "sender_localpart": secrets.token_hex(16),
+                        "rate_limited": False,
+                        "namespaces": {"users": [{"regex": "@.*:localhost", "exclusive": False}]}}, f)
+with open(PUPPET) as f:
+    puppet_token = yaml.safe_load(f)["as_token"]
+
+
 def bridge(c):
+    # lets the bridge act as you: messages sent from your phone show as yours, and reads sync back
+    c["double_puppet"]["secrets"] = {"localhost": "as_token:" + puppet_token}
     c["homeserver"].update(address="http://synapse:8008", domain="localhost")
     c["appservice"].update(address="http://bridge:29319", hostname="0.0.0.0", port=29319)
     c["database"].update(type="sqlite3-fk-wal", uri="file:/data/bridge.db?_txlock=immediate")
@@ -27,8 +41,8 @@ def synapse(c):
     c["presence"] = {"enabled": False}
     c["federation_domain_whitelist"] = []
     c["trusted_key_servers"] = []
-    if os.path.exists("/data/registration.yaml"):
-        c["app_service_config_files"] = ["/data/registration.yaml"]
+    files = ["/data/registration.yaml", PUPPET]
+    c["app_service_config_files"] = [f for f in files if os.path.exists(f)]
 
 
 patch("/bridge/config.yaml", bridge)
