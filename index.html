@@ -59,7 +59,7 @@
   .line .bubble { min-width: 0; }
   .mine .line { flex-direction: row-reverse; }
   .reactions { flex: none; font-size: .85rem; }
-  .bubble { touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .bubble { touch-action: manipulation; }
   .chosen .bubble { outline: 1px solid var(--dim); outline-offset: 4px; }
   #actions { border-top: 1px solid #8883; padding: .3rem .8rem; }
   #actions div { display: flex; justify-content: space-around; }
@@ -323,7 +323,8 @@ function message(room, ev, reactions, seen) {
   if (quoted) node.append(el('div', 'quote', '↪ ' + preview(quoted)));
   const body = bubble(ev);
   body.tabIndex = 0;
-  body.onclick = () => tap(ev);
+  // selecting text to copy is not a tap; a double-click also selects a word, so that one still counts
+  body.onclick = () => { if (tapped === ev.event_id || !String(getSelection())) tap(ev); };
   body.onkeydown = e => { if (e.key === 'Enter') choose(ev.event_id); };
   const line = el('div', 'line', body);
   if (reactions.length) line.append(el('span', 'reactions', reactions.map(r => r.content['m.relates_to'].key).join('')));
@@ -345,6 +346,7 @@ function tap(ev) {
   if (tapped === ev.event_id) {
     clearTimeout(tapTimer);
     tapped = null;
+    getSelection().removeAllRanges();
     if (incognito() && rooms.get(current).unread) return choose(ev.event_id);
     return run(react)(ev, EMOJI[0]);
   }

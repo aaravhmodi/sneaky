@@ -15,7 +15,7 @@ const context = {
     getElementById: id => Object.assign(fake(), { children: id === 'today' ? [fake(), fake()] : [],
       scrollHeight: 0, scrollTop: 0, clientHeight: 0 }) }),
   localStorage: { me: '@me:localhost' }, Blob,
-  window: {}, history: fake(), setInterval: () => 0, setTimeout: () => 1, clearTimeout: () => {}, matchMedia: () => ({ matches: false }),
+  window: {}, getSelection: () => ({ removeAllRanges() {}, toString: () => '' }), history: fake(), setInterval: () => 0, setTimeout: () => 1, clearTimeout: () => {}, matchMedia: () => ({ matches: false }),
   fetch: async path => { calls.push(path); return { ok: true, status: 200, json: async () => ({}) }; },
 };
 vm.createContext(context);
