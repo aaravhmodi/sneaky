@@ -6,9 +6,19 @@ Read your Instagram DMs without sending "Seen".
 Instagram <-> mautrix-instagram bridge <-> Synapse <-> index.html (served by nginx)
 ```
 
-The bridge only forwards a public `m.read` receipt to Instagram. This app sends one
-only when you press **Mark as read**. **Replying also marks the chat as seen**: the
+The bridge only forwards a public `m.read` receipt to Instagram. This app behaves in two ways:
+
+- **Incognito on (default):** no receipt and no typing indicator. A receipt goes out
+  only when you press **Mark as read**.
+- **Incognito off:** a normal DM app. Opening a chat marks it seen.
+
+In both modes, **replying, reacting, editing or unsending marks the chat as seen**: the
 bridge treats anything you send as having read the chat.
+
+It also does photos, video and files, replies, reactions, edit, unsend and new chats.
+Not supported: voice recording, calls, stories, message requests and notifications.
+
+Check the incognito rule with `node test.mjs`.
 
 ## Run it
 
