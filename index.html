@@ -90,6 +90,7 @@
   #today { display: none; }
   #search { margin: .5rem .8rem; flex: none; }
   .bubble a { color: inherit; text-decoration: underline; }
+  .share { font-size: .8rem; color: var(--dim); margin-top: .3rem; overflow-wrap: anywhere; }
   small.tag { display: inline; margin-left: .5rem; font-size: .7rem; font-weight: 400; color: var(--dim); }
   small.hit { display: block; font-size: .8rem; font-weight: 400; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
 
@@ -108,6 +109,10 @@
   #focusClose { position: absolute; top: calc(.6rem + env(safe-area-inset-top)); left: .8rem; font-size: 1.5rem; }
   #focusStart { font-size: 1.2rem; border: 1px solid var(--dim); padding: .5rem 2rem; }
   #focusStop { display: none; color: #888; }
+  #focusWhat { width: min(20rem, 80%); text-align: center; }
+  #focusLabel { color: var(--dim); }
+  #focus.brk .idle { display: none; }
+  #focus.brk #focusStop { display: block; }
   #focus.run { background: #000; color: #444; }
   #focus.run #focusTime { font-size: 2rem; }
   #focus.run .idle { display: none; }
@@ -195,6 +200,7 @@
 <div id="focus" hidden>
   <button type="button" id="focusClose" aria-label="Close">‹</button>
   <div id="focusTime"></div>
+  <div id="focusLabel"></div>
   <div class="row idle" id="focusSet">
     <button type="button" data-d="-5">−5</button>
     <button type="button" data-m="15">15</button><button type="button" data-m="25">25</button>
@@ -202,7 +208,9 @@
     <button type="button" data-m="90">90</button>
     <button type="button" data-d="5">+5</button>
   </div>
+  <input id="focusWhat" class="idle" placeholder="what will you work on?" maxlength="80" aria-label="What will you work on?" autocomplete="off">
   <button type="button" id="focusStart" class="idle">start</button>
+  <button type="button" id="focusBreak" class="idle" hidden></button>
   <button type="button" id="focusStop">stop</button>
   <div id="focusToday" class="idle"></div>
 </div>
@@ -383,11 +391,21 @@ function bubble(ev) {
   const tag = c.msgtype === 'm.video' ? 'video' : c.msgtype === 'm.audio' ? 'audio' :
     c.msgtype === 'm.image' || ev.type === 'm.sticker' ? 'img' : 'a';
   const file = el(tag);
+  const thumb = c.info?.thumbnail_url;
+  if (tag === 'video' && thumb?.startsWith('mxc://')) media(thumb).then(url => { file.poster = url; }, () => {});
   if (tag === 'video' || tag === 'audio') file.controls = true;
   if (tag === 'img') file.alt = c.body;
   if (tag === 'a') { file.append('📎 ' + c.body); file.download = c.body; }
   media(c.url).then(url => { file[tag === 'a' ? 'href' : 'src'] = url; }, report);
-  return el('div', tag === 'a' || tag === 'audio' ? 'bubble' : 'bubble media', file);
+  const box = el('div', tag === 'a' || tag === 'audio' ? 'bubble' : 'bubble media', file);
+  // a shared reel or post: the picture alone is a dead end, so keep its caption and a way to open it
+  if (/^https?:\/\//.test(c.external_url || '')) {
+    const open = el('a', '', 'open on instagram ↗');
+    Object.assign(open, { href: c.external_url, target: '_blank', rel: 'noopener noreferrer' });
+    open.onclick = e => e.stopPropagation();
+    box.append(el('div', 'share', ...(c['com.beeper.meta.full_post_title'] ? [el('b', '', c['com.beeper.meta.full_post_title']), el('br')] : []), open));
+  }
+  return box;
 }
 
 const nodeEvent = new WeakMap(), rowRoom = new WeakMap();
@@ -927,13 +945,17 @@ if (localStorage.shake === 'on') addEventListener('pointerdown', () => shakeOn()
 
 // Focus timer. The end time is stored, so it keeps counting while the phone is locked or the app is closed.
 // The chime only plays if the app is open when it ends; the screen stays on during a session where the browser allows it.
-let mins = +localStorage.focusMins || 25, wake, audio, peekTimer;
+let mins = +localStorage.focusMins || 25, wake, audio, peekTimer, breakFor = 0;
 const session = () => JSON.parse(localStorage.focus || 'null');
 const clock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 
 function showFocus() {
   const s = session(), day = new Date().toDateString();
-  $('focus').classList.toggle('run', !!s);
+  $('focus').classList.toggle('run', !!s && !s.brk);
+  $('focus').classList.toggle('brk', !!s?.brk);
+  $('focusLabel').textContent = s ? (s.brk ? 'break' : s.what || '') : '';
+  $('focusBreak').hidden = !breakFor || !!s;
+  $('focusBreak').textContent = breakFor + ' min break';
   $('focusTime').textContent = s ? clock(s.end - Date.now()) : mins + ':00';
   const total = JSON.parse(localStorage['focus:log'] || '[]').filter(x => new Date(x.at).toDateString() === day)
     .reduce((n, x) => n + x.mins, 0);
@@ -952,12 +974,13 @@ function chime() {
 }
 function finish(s) {
   delete localStorage.focus;
-  localStorage['focus:log'] = JSON.stringify([...JSON.parse(localStorage['focus:log'] || '[]'), { at: s.end, mins: s.mins }].slice(-500));
+  breakFor = s.brk ? 0 : s.mins >= 45 ? 10 : 5;  // longer breaks help more after longer work
+  if (!s.brk) localStorage['focus:log'] = JSON.stringify([...JSON.parse(localStorage['focus:log'] || '[]'), { at: s.end, mins: s.mins, what: s.what }].slice(-500));
   wake?.release();
   wake = null;
   chime();
   buzz([200, 100, 200]);
-  toast(`done · ${s.mins} min`);
+  toast(s.brk ? 'break over' : `done · ${s.mins} min`);
   showFocus();
 }
 function tickFocus() {
@@ -979,10 +1002,16 @@ $('focusSet').onclick = e => {
   showFocus();
 };
 $('focusStart').onclick = () => {
-  localStorage.focus = JSON.stringify({ end: Date.now() + mins * 60e3, mins });
+  localStorage.focus = JSON.stringify({ end: Date.now() + mins * 60e3, mins, what: $('focusWhat').value.trim() });
+  breakFor = 0;
   try { audio ||= new AudioContext(); } catch { /* chime is optional */ }  // this tap lets iOS play it later
   keepAwake();
   buzz(15);
+  showFocus();
+};
+$('focusBreak').onclick = () => {
+  localStorage.focus = JSON.stringify({ end: Date.now() + breakFor * 60e3, mins: breakFor, brk: true });
+  breakFor = 0;
   showFocus();
 };
 $('focusStop').onclick = () => {
