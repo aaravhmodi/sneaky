@@ -13,7 +13,7 @@ const calls = [];
 const context = {
   document: Object.assign(fake(), { visibilityState: 'visible', querySelectorAll: () => [],
     getElementById: id => Object.assign(fake(), { children: id === 'today' ? [fake(), fake()] : [],
-      scrollHeight: 0, scrollTop: 0, clientHeight: 0 }) }),
+      value: '', scrollHeight: 0, scrollTop: 0, clientHeight: 0 }) }),
   localStorage: { me: '@me:localhost' }, Blob,
   window: {}, getSelection: () => ({ removeAllRanges() {}, toString: () => '' }), history: fake(), setInterval: () => 0, setTimeout: () => 1, clearTimeout: () => {}, matchMedia: () => ({ matches: false }),
   fetch: async path => { calls.push(path); return { ok: true, status: 200, json: async () => ({}) }; },
@@ -54,4 +54,10 @@ js(`apply({ rooms: { join: { '!a': { timeline: { events: [
   { type: 'm.room.redaction', event_id: '$3', redacts: '$none', content: {} },
 ] } } } } })`);
 assert.equal(js(`rooms.get('!a').events.get('$1').content.body`), 'hi', 'only the sender can edit a message');
+assert.deepEqual([...js(`linkParts('see https://a.co/x?y=1. javascript:alert(1)')`)], ['see ', 'https://a.co/x?y=1', '. javascript:alert(1)'], 'only http links');
+const now = new Date(2026, 0, 1, 12);
+assert.equal(context.remindTime(false, now), new Date(2026, 0, 1, 20).getTime());
+assert.equal(context.remindTime(true, now), new Date(2026, 0, 2, 9).getTime());
+js(`apply({ account_data: { events: [{ type: 'sneaky.chats', content: { muted: ['!a'] } }] } })`);
+assert.equal(js(`rank('!a')`), 0, 'muted chats sink');
 console.log('ok');

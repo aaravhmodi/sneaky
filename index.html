@@ -84,6 +84,10 @@
   #prefs { display: flex; justify-content: center; flex-wrap: wrap; gap: .3rem; padding: .4rem; font-size: .8rem; color: var(--dim); }
   #prefs [aria-pressed=true] { color: var(--fg); font-weight: 700; }
   #today { display: none; }
+  #search { margin: .5rem .8rem; flex: none; }
+  .bubble a { color: inherit; text-decoration: underline; }
+  small.tag { display: inline; margin-left: .5rem; font-size: .7rem; font-weight: 400; color: var(--dim); }
+  small.hit { display: block; font-size: .8rem; font-weight: 400; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
 
   /* minimal: text only, one column, lots of space */
   .minimal { color-scheme: dark; --bg: #000; --fg: #eee; --dim: #777; --soft: #111; --line: transparent; font-weight: 300; }
@@ -102,6 +106,7 @@
   .minimal #rooms button { padding: .8rem 2rem; font-size: 1.7rem; font-weight: 200; text-transform: lowercase; color: var(--dim); background: none; }
   .minimal #rooms button.unread { color: var(--fg); }
   .minimal #rooms button.unread span::after { content: ' ·'; }
+  .minimal #search { margin: 0 2rem .8rem; border: 0; border-bottom: 1px solid #222; border-radius: 0; padding-left: 0; }
   .minimal #name { font-weight: 300; text-transform: lowercase; }
   .minimal #msgs { padding: 1rem 1.5rem; gap: .9rem; }
   .minimal .msg { max-width: 85%; }
@@ -131,6 +136,7 @@
       <span><b id="modeName"></b><small id="modeHelp"></small></span>
       <input type="checkbox" role="switch" id="incognito" aria-label="Incognito">
     </label>
+    <input id="search" type="search" placeholder="search" aria-label="Search chats and messages" autocomplete="off">
     <div id="rooms"></div>
     <div id="prefs">
       <button type="button" id="logout">log out</button>
@@ -141,6 +147,7 @@
       <button id="back" aria-label="Back to chats">‹</button>
       <b id="name"></b>
       <button id="read" hidden>Mark as read</button>
+      <button id="more" aria-label="Pin, mute or remind me" hidden>⋯</button>
     </header>
     <div id="msgs" aria-live="polite"></div>
     <div id="hint"></div>
@@ -165,8 +172,11 @@ const EMOJI = ['❤️', '😂', '😮', '😢', '🔥', '👍'];
 const rooms = new Map(), blobs = new Map();
 let token = localStorage.token, me = localStorage.me;
 let current, selected, replying, editing, typedAt = 0, txn = 0;
+let prefs = { pinned: [], muted: [], remind: {} };  // kept in account data, which the bridge ignores
+let hits = [], searchTimer, dueShown = '';
 
 function forget() {
+  for (const key of Object.keys(localStorage)) if (key.startsWith('draft:')) delete localStorage[key];
   delete localStorage.token;
   delete localStorage.me;
   location.reload();
@@ -219,6 +229,9 @@ function addEvent(room, ev) {
 }
 
 function apply(sync) {
+  for (const ev of sync.account_data?.events || []) {
+    if (ev.type === 'sneaky.chats') prefs = { pinned: [], muted: [], remind: {}, ...ev.content };
+  }
   for (const [id, data] of Object.entries(sync.rooms?.join || {})) {
     const room = rooms.get(id) || newRoom();
     rooms.set(id, room);
@@ -297,9 +310,21 @@ const plain = body => body.replace(/^(> .*\n)+\n/, '');  // drop Matrix reply fa
 const preview = ev => ev.content.msgtype === 'm.image' ? 'Photo' : ev.content.msgtype === 'm.video' ? 'Video' : plain(ev.content.body);
 const sorted = room => [...room.events.values()].sort((a, b) => a.origin_server_ts - b.origin_server_ts);
 
+// only http(s) ever becomes a link; everything else stays text
+const linkParts = text => text.split(/(https?:\/\/[^\s<>"]*[^\s<>".,!?)\]'])/);
+function linkify(text) {
+  return linkParts(text).map((part, i) => {
+    if (!(i % 2)) return part;
+    const a = el('a', '', part);
+    Object.assign(a, { href: part, target: '_blank', rel: 'noopener noreferrer' });
+    a.onclick = e => e.stopPropagation();
+    return a;
+  });
+}
+
 function bubble(ev) {
   const c = ev.content;
-  if (!c.url?.startsWith('mxc://')) return el('div', 'bubble', plain(c.body));
+  if (!c.url?.startsWith('mxc://')) return el('div', 'bubble', ...linkify(plain(c.body)));
   const tag = c.msgtype === 'm.video' ? 'video' : c.msgtype === 'm.audio' ? 'audio' :
     c.msgtype === 'm.image' || ev.type === 'm.sticker' ? 'img' : 'a';
   const file = el(tag);
@@ -359,8 +384,9 @@ const bare = key => key?.replace(/\uFE0F/g, '');  // Instagram may drop the emoj
 const myReaction = (room, id) => [...room.reactions].find(([, r]) => r.sender === me && r.content['m.relates_to'].event_id === id);
 
 function renderActions(room) {
-  const ev = room?.events.get(selected);
-  $('actions').hidden = !ev;
+  const ev = room?.events.get(selected), panel = !!room && selected === 'chat';
+  $('actions').hidden = !ev && !panel;
+  if (panel) return chatPanel(current);
   if (!ev) return;
   const mine = bare(myReaction(room, ev.event_id)?.[1].content['m.relates_to'].key);
   const emoji = el('div', 'emoji', ...EMOJI.map(e => {
@@ -378,8 +404,65 @@ function renderActions(room) {
   $('actions').replaceChildren(...warning, emoji, more);
 }
 
+const savePrefs = () => api(`client/v3/user/${enc(me)}/account_data/sneaky.chats`, 'PUT', prefs);
+const due = id => prefs.remind[id] <= Date.now();
+const muted = id => prefs.muted.includes(id);
+const rank = id => due(id) ? 3 : prefs.pinned.includes(id) ? 2 : muted(id) ? 0 : 1;
+
+async function toggle(list, id) {
+  prefs[list] = prefs[list].includes(id) ? prefs[list].filter(x => x !== id) : [...prefs[list], id];
+  choose('chat');
+  await savePrefs();
+}
+
+// 8pm today or 9am tomorrow; "tonight" after 8pm means in an hour
+function remindTime(tomorrow, now = new Date()) {
+  const at = new Date(now);
+  if (tomorrow) at.setDate(at.getDate() + 1);
+  at.setHours(tomorrow ? 9 : 20, 0, 0, 0);
+  return at > now ? at.getTime() : now.getTime() + 3600e3;
+}
+
+async function remind(id, when) {
+  if (when) prefs.remind[id] = when;
+  else delete prefs.remind[id];
+  if (selected === 'chat') selected = null;
+  render();
+  await savePrefs();
+}
+
+function chatPanel(id) {
+  const row = (...buttons) => el('div', '', ...buttons);
+  const rows = [
+    row(button(prefs.pinned.includes(id) ? 'unpin' : 'pin', run(() => toggle('pinned', id))),
+      button(muted(id) ? 'unmute' : 'mute', run(() => toggle('muted', id)))),
+    row(button('remind me tonight', run(() => remind(id, remindTime(false)))),
+      button('tomorrow', run(() => remind(id, remindTime(true))))),
+    row(button('close', () => choose('chat'))),
+  ];
+  if (prefs.remind[id]) rows.splice(2, 0, row(button('clear reminder (' + new Date(prefs.remind[id]).toLocaleString([], { weekday: 'short', hour: 'numeric' }) + ')', run(() => remind(id)))));
+  $('actions').replaceChildren(...rows);
+}
+
+async function search() {
+  const term = $('search').value.trim();
+  hits = [];
+  renderList();
+  if (term.length < 2) return;
+  const data = await api('client/v3/search', 'POST',
+    { search_categories: { room_events: { search_term: term, order_by: 'recent', keys: ['content.body'] } } });
+  if (term !== $('search').value.trim()) return;  // you kept typing
+  hits = (data.search_categories.room_events.results || []).map(r => r.result)
+    .filter(r => rooms.has(r.room_id) && !isBotRoom(rooms.get(r.room_id))).slice(0, 20);
+  renderList();
+}
+
 function renderList() {
-  const list = [...rooms].filter(([, r]) => !r.space && !isBotRoom(r)).sort((a, b) => b[1].ts - a[1].ts);
+  const term = String($('search').value || '').trim().toLowerCase();
+  const all = [...rooms].filter(([, r]) => !r.space && !isBotRoom(r));
+  const list = all.filter(([, r]) => !term || title(r).toLowerCase().includes(term))
+    .sort((a, b) => rank(b[0]) - rank(a[0]) || b[1].ts - a[1].ts);
+  dueShown = Object.keys(prefs.remind).filter(due).join();
   const items = list.map(([id, room]) => {
     const last = sorted(room).at(-1), avatar = el('span', 'avatar');
     const picture = room.avatar || (others(room).length === 1 && others(room)[0][1].avatar_url);
@@ -388,18 +471,26 @@ function renderList() {
     const b = button('', () => openRoom(id));
     b.replaceChildren(avatar, el('div', '', el('span', '', title(room)),
       el('span', '', last ? (last.sender === me ? 'You: ' : '') + preview(last) : '')));
-    if (room.unread) { b.className = 'unread'; b.append(el('span', 'dot')); }
+    const tag = due(id) ? 'reply' : prefs.pinned.includes(id) ? 'pinned' : muted(id) ? 'muted' : prefs.remind[id] ? 'later' : '';
+    if (tag) b.lastChild.firstChild.append(el('small', 'tag', tag));
+    if (room.unread && !muted(id)) { b.className = 'unread'; b.append(el('span', 'dot')); }
     b.setAttribute('aria-current', id === current);
     return b;
   });
-  $('rooms').replaceChildren(...(items.length ? items : [el('p', 'empty', 'No chats yet. Press ⚙ to connect Instagram.')]));
-  const unread = list.filter(([, r]) => r.unread).length;
+  for (const hit of hits) {
+    const b = button('', () => openRoom(hit.room_id));
+    b.replaceChildren(el('div', '', el('span', '', title(rooms.get(hit.room_id))), el('small', 'hit', plain(hit.content.body))));
+    items.push(b);
+  }
+  $('rooms').replaceChildren(...(items.length ? items : [el('p', 'empty', term ? 'Nothing found.' : 'No chats yet. Press ⚙ to connect Instagram.')]));
+  const unread = all.filter(([id, r]) => r.unread && !muted(id)).length;
   document.title = unread ? `(${unread}) sneaky` : 'sneaky';
 }
 
 function renderChat(toEnd) {
   const room = rooms.get(current), box = $('msgs');
   $('send').hidden = !room;
+  $('more').hidden = !room;
   $('app').classList.toggle('open', !!room);
   $('name').textContent = room ? title(room) : '';
   $('read').hidden = !room || !incognito() || !room.unread;
@@ -445,6 +536,7 @@ function openRoom(id) {
   current = id;
   selected = null;
   setContext();
+  $('send').text.value = localStorage['draft:' + id] || '';
   render(true);
   toBottom();
   run(autoRead)();
@@ -460,7 +552,11 @@ function setContext(reply, edit) {
   if (reply || edit) input.focus();
 }
 
-const send = (type, content) => api(`${roomPath(current)}/send/${type}/${txnId()}`, 'PUT', content);
+async function send(type, content) {
+  const id = current;
+  await api(`${roomPath(id)}/send/${type}/${txnId()}`, 'PUT', content);
+  if (prefs.remind[id]) await remind(id);  // you replied
+}
 const unsend = id => api(`${roomPath(current)}/redact/${enc(id)}/${txnId()}`, 'PUT', {});
 
 // Instagram allows one reaction per person, so replace mine; tapping it again removes it.
@@ -565,6 +661,8 @@ $('incognito').onchange = () => {
 };
 showMode();
 
+$('more').onclick = () => choose('chat');
+$('search').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(run(search), 300); };
 $('back').onclick = () => history.state ? history.back() : closeChat();
 onpopstate = closeChat;
 $('read').onclick = run(async () => { await markRead(current); render(); });
@@ -593,12 +691,20 @@ $('send').onsubmit = run(async e => {
   input.value = '';
   try { await sendText(body); } catch (err) { input.value = body; throw err; }
   setContext();
+  delete localStorage['draft:' + current];
   await sendTyping(false);
 });
 $('send').text.onkeydown = e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); $('send').requestSubmit(); }
 };
-$('send').text.oninput = run(() => sendTyping($('send').text.value !== ''));
+$('send').text.oninput = run(() => {
+  const text = $('send').text.value;
+  if (!editing) {
+    if (text) localStorage['draft:' + current] = text;
+    else delete localStorage['draft:' + current];
+  }
+  return sendTyping(text !== '');
+});
 // Stay on the newest message unless you have scrolled up to read older ones.
 let stick = true;
 function toBottom() {
@@ -625,6 +731,7 @@ function tick() {
   const now = new Date(), [time, date] = $('today').children;
   time.textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   date.textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+  if (Object.keys(prefs.remind).filter(due).join() !== dueShown) renderList();  // a reminder came due
 }
 tick();
 setInterval(tick, 10000);
