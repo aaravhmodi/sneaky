@@ -33,6 +33,7 @@ def bridge(c):
     c["bridge"]["permissions"] = {"@aarav:localhost": "admin"}
     c["encryption"]["allow"] = False  # the UI reads plain events
     c["backfill"]["enabled"] = True
+    c["network"]["disable_xma_backfill"] = False  # fetch reel and post video when importing history too
 
 
 def synapse(c):
