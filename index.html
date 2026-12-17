@@ -10,10 +10,14 @@
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.json">
+<script>document.documentElement.dataset.theme = localStorage.theme || ''</script>
 <style>
   :root { color-scheme: light dark; --bg: light-dark(#fff, #000); --fg: light-dark(#111, #f5f5f5);
     --dim: light-dark(#737373, #a8a8a8); --soft: light-dark(#efefef, #262626); --line: light-dark(#dbdbdb, #262626);
     --mine: linear-gradient(135deg, #7b3ff2, #3797f0); font: 15px/1.35 system-ui, sans-serif; }
+  :root[data-theme=light] { color-scheme: light; }
+  :root[data-theme=dark] { color-scheme: dark; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
   * { box-sizing: border-box; }
   body { margin: 0; position: fixed; left: 0; right: 0; top: var(--top, 0px); height: var(--height, 100dvh); overflow: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bg); color: var(--fg); }
   [hidden] { display: none !important; }
@@ -130,6 +134,7 @@
     <header>
       <b>sneaky</b>
       <button id="new" title="New message" aria-label="New message">✎</button>
+      <button id="theme" title="Light or dark" aria-label="Light or dark">◐</button>
       <button id="bot" title="Instagram connection" aria-label="Instagram connection">⚙</button>
     </header>
     <div id="today"><b></b><span></span></div>
@@ -667,6 +672,18 @@ $('search').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeou
 $('back').onclick = () => history.state ? history.back() : closeChat();
 onpopstate = closeChat;
 $('read').onclick = run(async () => { await markRead(current); render(); });
+// The new theme floods the screen as a circle growing from the button.
+$('theme').onclick = ev => {
+  const root = document.documentElement;
+  const dark = (root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+  const set = () => { root.dataset.theme = localStorage.theme = dark ? 'light' : 'dark'; };
+  if (!document.startViewTransition) return set();
+  const b = ev.currentTarget.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+  const r = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  document.startViewTransition(set).ready.then(() => root.animate(
+    { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${r}px at ${x}px ${y}px)`] },
+    { duration: 650, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' }));
+};
 $('bot').onclick = run(async () => openRoom(await botRoom()));
 $('new').onclick = run(async () => {
   const name = prompt('Instagram username to message')?.trim().replace(/^@/, '');

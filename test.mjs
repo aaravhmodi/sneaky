@@ -4,7 +4,7 @@ import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const code = readFileSync(new URL('index.html', import.meta.url), 'utf8').split('<script>')[1].split('</script>')[0];
+const code = readFileSync(new URL('index.html', import.meta.url), 'utf8').split('<script>').pop().split('</script>')[0];
 const fake = () => new Proxy(function () {}, {
   get: (t, k) => k in t ? t[k] : k === 'then' ? undefined : (t[k] = fake()),
   apply: () => fake(),
