@@ -10,7 +10,7 @@
 <link rel="icon" href="icon.png">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.json">
-<script>document.documentElement.dataset.theme = localStorage.theme || ''</script>
+<script>document.documentElement.dataset.theme = localStorage.theme || 'dark'</script>
 <style>
   :root { color-scheme: light dark; --bg: light-dark(#fff, #000); --fg: light-dark(#111, #f5f5f5);
     --dim: light-dark(#737373, #a8a8a8); --soft: light-dark(#efefef, #262626); --line: light-dark(#dbdbdb, #262626);
@@ -94,7 +94,7 @@
   small.hit { display: block; font-size: .8rem; font-weight: 400; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
 
   /* minimal: text only, one column, lots of space */
-  .minimal { color-scheme: dark; --bg: #000; --fg: #eee; --dim: #777; --soft: #111; --line: transparent; font-weight: 300; }
+  .minimal { --bg: light-dark(#fff, #000); --fg: light-dark(#111, #eee); --dim: #777; --soft: light-dark(#f2f2f2, #111); --line: transparent; font-weight: 300; }
   .minimal #app { grid-template-columns: minmax(0, 34rem); justify-content: center; }
   .minimal #app section, .minimal #app.open aside { display: none; }
   .minimal #app.open section { display: flex; }
