@@ -101,6 +101,18 @@
   @keyframes pop { 0% { transform: translate(-50%, -50%) scale(.3); opacity: 0; } 30% { transform: translate(-50%, -50%) scale(1.3); opacity: 1; } 100% { transform: translate(-50%, -150%) scale(1); opacity: 0; } }
   #cover { position: fixed; inset: 0; background: #000; z-index: 10; }
 
+  #focus { position: fixed; inset: 0; z-index: 4; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; text-transform: lowercase; }
+  #focus .row { display: flex; gap: .4rem; flex-wrap: wrap; justify-content: center; }
+  #focusTime { font-size: 5rem; font-weight: 200; font-variant-numeric: tabular-nums; }
+  #focusToday { color: var(--dim); font-size: .85rem; min-height: 1.2em; }
+  #focusClose { position: absolute; top: calc(.6rem + env(safe-area-inset-top)); left: .8rem; font-size: 1.5rem; }
+  #focusStart { font-size: 1.2rem; border: 1px solid var(--dim); padding: .5rem 2rem; }
+  #focusStop { display: none; color: #888; }
+  #focus.run { background: #000; color: #444; }
+  #focus.run #focusTime { font-size: 2rem; }
+  #focus.run .idle { display: none; }
+  #focus.run.peek #focusStop { display: block; }
+
   /* minimal: text only, one column, lots of space */
   .minimal { --bg: light-dark(#fff, #000); --fg: light-dark(#111, #eee); --dim: #777; --soft: light-dark(#f2f2f2, #111); --line: transparent; font-weight: 300; }
   .minimal #app { grid-template-columns: minmax(0, 34rem); justify-content: center; }
@@ -142,6 +154,7 @@
     <header>
       <b>sneaky</b>
       <button id="new" title="New message" aria-label="New message">✎</button>
+      <button id="focusOpen" title="Focus timer" aria-label="Focus timer">◔</button>
       <button id="theme" title="Light or dark" aria-label="Light or dark">◐</button>
       <button id="bot" title="Instagram connection" aria-label="Instagram connection">⚙</button>
     </header>
@@ -179,6 +192,20 @@
   </section>
 </div>
 
+<div id="focus" hidden>
+  <button type="button" id="focusClose" aria-label="Close">‹</button>
+  <div id="focusTime"></div>
+  <div class="row idle" id="focusSet">
+    <button type="button" data-d="-5">−5</button>
+    <button type="button" data-m="15">15</button><button type="button" data-m="25">25</button>
+    <button type="button" data-m="45">45</button><button type="button" data-m="60">60</button>
+    <button type="button" data-m="90">90</button>
+    <button type="button" data-d="5">+5</button>
+  </div>
+  <button type="button" id="focusStart" class="idle">start</button>
+  <button type="button" id="focusStop">stop</button>
+  <div id="focusToday" class="idle"></div>
+</div>
 <div id="toast" role="status"></div>
 <div id="cover" hidden></div>
 
@@ -897,6 +924,87 @@ $('shake').onclick = run(async () => {
 showShake();
 // iOS only grants motion access from a tap, so ask again on the first one after opening
 if (localStorage.shake === 'on') addEventListener('pointerdown', () => shakeOn().catch(() => {}), { once: true });
+
+// Focus timer. The end time is stored, so it keeps counting while the phone is locked or the app is closed.
+// The chime only plays if the app is open when it ends; the screen stays on during a session where the browser allows it.
+let mins = +localStorage.focusMins || 25, wake, audio, peekTimer;
+const session = () => JSON.parse(localStorage.focus || 'null');
+const clock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+
+function showFocus() {
+  const s = session(), day = new Date().toDateString();
+  $('focus').classList.toggle('run', !!s);
+  $('focusTime').textContent = s ? clock(s.end - Date.now()) : mins + ':00';
+  const total = JSON.parse(localStorage['focus:log'] || '[]').filter(x => new Date(x.at).toDateString() === day)
+    .reduce((n, x) => n + x.mins, 0);
+  $('focusToday').textContent = total ? `today · ${total >= 60 ? Math.floor(total / 60) + 'h ' : ''}${total % 60}m focused` : '';
+}
+function chime() {
+  try {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 660;
+    g.gain.setValueAtTime(.3, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + 1.5);
+    o.connect(g).connect(audio.destination);
+    o.start();
+    o.stop(audio.currentTime + 1.5);
+  } catch { /* no audio: the vibration and toast still happen */ }
+}
+function finish(s) {
+  delete localStorage.focus;
+  localStorage['focus:log'] = JSON.stringify([...JSON.parse(localStorage['focus:log'] || '[]'), { at: s.end, mins: s.mins }].slice(-500));
+  wake?.release();
+  wake = null;
+  chime();
+  buzz([200, 100, 200]);
+  toast(`done · ${s.mins} min`);
+  showFocus();
+}
+function tickFocus() {
+  const s = session();
+  if (!s) return;
+  if (Date.now() >= s.end) return finish(s);
+  if (!$('focus').hidden) $('focusTime').textContent = clock(s.end - Date.now());
+}
+const keepAwake = async () => { try { wake = await navigator.wakeLock?.request('screen'); } catch { /* not allowed here */ } };
+const openFocus = () => { $('focus').hidden = false; showFocus(); };
+
+$('focusOpen').onclick = openFocus;
+$('focusClose').onclick = () => { $('focus').hidden = true; };
+$('focusSet').onclick = e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  mins = b.dataset.d ? Math.min(180, Math.max(5, mins + +b.dataset.d)) : +b.dataset.m;
+  localStorage.focusMins = mins;
+  showFocus();
+};
+$('focusStart').onclick = () => {
+  localStorage.focus = JSON.stringify({ end: Date.now() + mins * 60e3, mins });
+  try { audio ||= new AudioContext(); } catch { /* chime is optional */ }  // this tap lets iOS play it later
+  keepAwake();
+  buzz(15);
+  showFocus();
+};
+$('focusStop').onclick = () => {
+  delete localStorage.focus;
+  wake?.release();
+  wake = null;
+  $('focus').classList.remove('peek');
+  showFocus();
+};
+// a tap on the black screen shows "stop" for a moment
+$('focus').onclick = e => {
+  if (!session() || e.target.closest('button')) return;
+  $('focus').classList.add('peek');
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => $('focus').classList.remove('peek'), 3000);
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && session()) { keepAwake(); tickFocus(); }
+});
+setInterval(tickFocus, 1000);
+tickFocus();
+if (session()) openFocus();  // reopening the app mid-session goes straight back to the timer
 
 if (token) start();
 </script>

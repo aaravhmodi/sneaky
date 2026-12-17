@@ -15,7 +15,7 @@ const context = {
     getElementById: id => Object.assign(fake(), { children: id === 'today' ? [fake(), fake()] : [],
       value: '', scrollHeight: 0, scrollTop: 0, clientHeight: 0 }) }),
   localStorage: { me: '@me:localhost' }, Blob,
-  window: {}, getSelection: () => ({ removeAllRanges() {}, toString: () => '' }), history: fake(), setInterval: () => 0, setTimeout: () => 1, clearTimeout: () => {}, matchMedia: () => ({ matches: false }),
+  window: {}, navigator: {}, getSelection: () => ({ removeAllRanges() {}, toString: () => '' }), history: fake(), setInterval: () => 0, setTimeout: () => 1, clearTimeout: () => {}, matchMedia: () => ({ matches: false }),
   fetch: async path => { calls.push(path); return { ok: true, status: 200, json: async () => ({}) }; },
 };
 vm.createContext(context);
@@ -66,3 +66,10 @@ context.localStorage.incognito = 'on';
 js(`rooms.get('!a').unread = 1; renderChat()`);
 assert.equal(JSON.parse(context.localStorage['looked:!a']).id, '$1', 'incognito remembers when you looked');
 console.log('ok 2');
+
+context.localStorage.focus = JSON.stringify({ end: 1, mins: 25 });
+js('tickFocus()');
+assert.equal(context.localStorage.focus, undefined, 'a finished session clears');
+assert.deepEqual(JSON.parse(context.localStorage['focus:log']), [{ at: 1, mins: 25 }], 'and is logged');
+assert.equal(js('clock(61500)'), '1:02');
+console.log('ok 3');
