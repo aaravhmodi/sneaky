@@ -446,6 +446,7 @@ function openRoom(id) {
   selected = null;
   setContext();
   render(true);
+  toBottom();
   run(autoRead)();
 }
 
@@ -598,7 +599,24 @@ $('send').text.onkeydown = e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); $('send').requestSubmit(); }
 };
 $('send').text.oninput = run(() => sendTyping($('send').text.value !== ''));
-document.onvisibilitychange = run(autoRead);
+// Stay on the newest message unless you have scrolled up to read older ones.
+let stick = true;
+function toBottom() {
+  stick = true;
+  $('msgs').scrollTop = $('msgs').scrollHeight;
+}
+const follow = () => { if (stick) toBottom(); };
+$('msgs').onscroll = () => { const box = $('msgs'); stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80; };
+// photos and videos grow after they are drawn; load events do not bubble, so capture them
+$('msgs').addEventListener('load', follow, true);
+$('msgs').addEventListener('loadedmetadata', follow, true);
+if (window.ResizeObserver) new ResizeObserver(follow).observe($('msgs'));  // keyboard, emoji bar
+$('send').text.onfocus = toBottom;
+
+document.onvisibilitychange = () => {
+  if (document.visibilityState === 'visible' && current) toBottom();
+  run(autoRead)();
+};
 
 // classic look is hidden for now: its styles are what you get without this class
 document.body.classList.add('minimal');
