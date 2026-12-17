@@ -31,10 +31,10 @@
   #mode { display: flex; align-items: center; gap: .7rem; padding: .7rem .8rem; border-bottom: 1px solid var(--line); cursor: pointer; }
   #mode span { flex: 1; }
   #mode small { display: block; color: var(--dim); }
-  #incognito { appearance: none; flex: none; width: 2.9rem; height: 1.6rem; margin: 0; padding: 0; border: 0; background: #8886; cursor: pointer; position: relative; }
-  #incognito::after { content: ''; position: absolute; top: .2rem; left: .2rem; width: 1.2rem; height: 1.2rem; border-radius: 50%; background: #fff; transition: left .15s; }
-  #incognito:checked { background: #34c759; }
-  #incognito:checked::after { left: 1.5rem; }
+  #incognito { appearance: none; flex: none; width: 2.4rem; height: 1.4rem; margin: 0; padding: 0; border: 1px solid #8887; border-radius: 99px; background: none; cursor: pointer; position: relative; transition: background .2s, border-color .2s; }
+  #incognito::after { content: ''; position: absolute; top: 50%; left: .2rem; width: .85rem; height: .85rem; margin-top: -.425rem; border-radius: 50%; background: #8888; transition: left .2s, background .2s; }
+  #incognito:checked { background: #34c759; border-color: #34c759; }
+  #incognito:checked::after { left: 1.2rem; background: #fff; }
   #rooms { overflow-y: auto; flex: 1; }
   #rooms button { display: flex; width: 100%; gap: .7rem; align-items: center; text-align: left; border-radius: 0; padding: .55rem .8rem; }
   #rooms button[aria-current=true] { background: var(--soft); }
@@ -101,8 +101,9 @@
   .minimal #today b { display: block; font-size: 3.2rem; font-weight: 200; color: var(--fg); }
   .minimal #mode { padding: .5rem 2rem 1.5rem; text-transform: lowercase; }
   .minimal #mode b { font-weight: 400; }
-  .minimal #incognito:checked { background: #eee; }
-  .minimal #incognito:checked::after { background: #000; }
+  .minimal #mode small { font-size: .8rem; opacity: .7; }
+  .minimal #incognito:checked { background: var(--fg); border-color: var(--fg); }
+  .minimal #incognito:checked::after { background: var(--bg); }
   .minimal #rooms button { padding: .8rem 2rem; font-size: 1.7rem; font-weight: 200; text-transform: lowercase; color: var(--dim); background: none; }
   .minimal #rooms button.unread { color: var(--fg); }
   .minimal #rooms button.unread span::after { content: ' ·'; }
@@ -651,8 +652,8 @@ $('login').onsubmit = run(async e => {
 function showMode() {
   const on = incognito();
   $('incognito').checked = on;
-  $('modeName').textContent = on ? 'Incognito is on' : 'Incognito is off';
-  $('modeHelp').textContent = on ? 'Reading doesn’t show “Seen”' : 'Opening a chat shows “Seen”';
+  $('modeName').textContent = on ? 'incognito · on' : 'incognito · off';
+  $('modeHelp').textContent = on ? 'reading stays unseen' : 'opening a chat shows seen';
 }
 $('incognito').onchange = () => {
   localStorage.incognito = $('incognito').checked ? 'on' : 'off';
