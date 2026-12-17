@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 umask 077
 [ -f .env ] || printf 'TAILSCALE_IP=%s\nPASSWORD=%s\n' "$(tailscale ip -4)" "$(openssl rand -hex 12)" > .env
 mkdir -p data/synapse data/bridge
+set -a; . ./.env; set +a   # DB passwords (when Postgres is used) reach configure.py below
 
 [ -f data/synapse/homeserver.yaml ] ||
   docker compose run --rm -e SYNAPSE_SERVER_NAME=localhost -e SYNAPSE_REPORT_STATS=no synapse generate
@@ -14,7 +15,7 @@ mkdir -p data/synapse data/bridge
 configure() {
   # the bridge writes its files as root; hand them to the user who patches them
   docker compose run --rm -T --no-deps --entrypoint chown bridge -R 1000:1000 /data
-  docker compose run --rm -T --no-deps --user 1000:1000 -v "$PWD/data/bridge:/bridge" \
+  docker compose run --rm -T --no-deps --user 1000:1000 -e SYNAPSE_DB_PASSWORD -e BRIDGE_DB_PASSWORD -v "$PWD/data/bridge:/bridge" \
     -v "$PWD/configure.py:/configure.py:ro" --entrypoint python synapse /configure.py
 }
 configure

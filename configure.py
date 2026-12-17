@@ -29,14 +29,19 @@ def bridge(c):
     c["double_puppet"]["secrets"] = {"localhost": "as_token:" + puppet_token}
     c["homeserver"].update(address="http://synapse:8008", domain="localhost")
     c["appservice"].update(address="http://bridge:29319", hostname="0.0.0.0", port=29319)
-    c["database"].update(type="sqlite3-fk-wal", uri="file:/data/bridge.db?_txlock=immediate")
+    c["database"].update(type="sqlite3-fk-wal", uri="file:/data/bridge.db?_txlock=immediate")  # replaced below when Postgres is set
     c["bridge"]["permissions"] = {"@aarav:localhost": "admin"}
     c["encryption"]["allow"] = False  # the UI reads plain events
     c["backfill"]["enabled"] = True
+    if os.environ.get("BRIDGE_DB_PASSWORD"):
+        c["database"].update(type="postgres", uri=f"postgres://mautrix:{os.environ['BRIDGE_DB_PASSWORD']}@postgres/mautrix_instagram?sslmode=disable")
     c["network"]["disable_xma_backfill"] = False  # fetch reel and post video when importing history too
 
 
 def synapse(c):
+    if os.environ.get("SYNAPSE_DB_PASSWORD"):  # Postgres from ~/homelab; without it Synapse keeps SQLite
+        c["database"] = {"name": "psycopg2", "args": {"user": "synapse", "password": os.environ["SYNAPSE_DB_PASSWORD"],
+                         "database": "synapse", "host": "postgres", "cp_min": 2, "cp_max": 5}}
     c["listeners"] = [{"port": 8008, "type": "http", "bind_addresses": ["0.0.0.0"],
                        "resources": [{"names": ["client"], "compress": False}]}]
     c["presence"] = {"enabled": False}

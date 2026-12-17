@@ -4,6 +4,7 @@ services:
     restart: unless-stopped
     environment: { UID: "1000", GID: "1000" }
     volumes: [./data/synapse:/data]
+    networks: [default, db]
 
   bridge:
     image: dock.mau.dev/mautrix/meta:ig-latest
@@ -11,6 +12,7 @@ services:
     environment: { UID: "1000", GID: "1000" }
     volumes: [./data/bridge:/data]
     depends_on: [synapse]
+    networks: [default, db]
 
   web:
     image: nginx:alpine
@@ -22,3 +24,7 @@ services:
       - ./icon.png:/usr/share/nginx/html/icon.png:ro
       - ./manifest.json:/usr/share/nginx/html/manifest.json:ro
     depends_on: [synapse]
+
+# the shared Postgres from ~/homelab holds the Synapse and bridge databases
+networks:
+  db: { name: homelab_default, external: true }

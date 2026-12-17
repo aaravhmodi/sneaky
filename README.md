@@ -50,3 +50,12 @@ Press **Bridge bot**, send `login instagram`, and paste the cookies it asks for.
   the account can be challenged or banned.
 - `data/` holds your messages and Instagram session unencrypted. Never commit it.
 - Opening a chat in the official Instagram app still marks it seen.
+
+## Data
+
+Synapse and the bridge keep their data in the shared Postgres from `~/homelab` (databases `synapse` and
+`mautrix_instagram`, roles `synapse` and `mautrix`, reached as `postgres` over the `homelab_default` network).
+Their passwords are `SYNAPSE_DB_PASSWORD` and `BRIDGE_DB_PASSWORD` in the server's `.env`. Uploaded photos and
+videos still live as files in `data/synapse/media_store`. Pins, mutes, reminders and focus sessions are Matrix
+account data, so they are in Postgres too. The old SQLite files were left in place, unused, and copied to
+`~/backups/` before the move.

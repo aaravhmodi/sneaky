@@ -73,3 +73,6 @@ assert.equal(context.localStorage.focus, undefined, 'a finished session clears')
 assert.deepEqual(JSON.parse(context.localStorage['focus:log']), [{ at: 1, mins: 25 }], 'and is logged');
 assert.equal(js('clock(61500)'), '1:02');
 console.log('ok 3');
+
+assert.deepEqual(js(`mergeLog([{at:2,mins:1},{at:1,mins:1}], [{at:2,mins:1},{at:3,mins:5}])`).map(x => x.at), [1, 2, 3], 'merging keeps one copy of each session');
+console.log('ok 4');

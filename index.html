@@ -294,6 +294,9 @@ function addEvent(room, ev) {
 function apply(sync) {
   for (const ev of sync.account_data?.events || []) {
     if (ev.type === 'sneaky.chats') prefs = { pinned: [], muted: [], remind: {}, ...ev.content };
+    if (ev.type === 'sneaky.focus') {  // focus sessions are kept in account data too, so every device sees them
+      localStorage['focus:log'] = JSON.stringify(mergeLog(JSON.parse(localStorage['focus:log'] || '[]'), ev.content.log || []));
+    }
   }
   for (const [id, data] of Object.entries(sync.rooms?.join || {})) {
     const room = rooms.get(id) || newRoom();
@@ -491,6 +494,8 @@ function renderActions(room) {
   $('actions').replaceChildren(...warning, emoji, more);
 }
 
+const mergeLog = (a, b) => [...new Map([...a, ...b].map(x => [x.at, x])).values()].sort((x, y) => x.at - y.at).slice(-500);
+const saveFocus = () => api(`client/v3/user/${enc(me)}/account_data/sneaky.focus`, 'PUT', { log: JSON.parse(localStorage['focus:log'] || '[]') });
 const savePrefs = () => api(`client/v3/user/${enc(me)}/account_data/sneaky.chats`, 'PUT', prefs);
 const due = id => prefs.remind[id] <= Date.now();
 const muted = id => prefs.muted.includes(id);
@@ -976,6 +981,7 @@ function finish(s) {
   delete localStorage.focus;
   breakFor = s.brk ? 0 : s.mins >= 45 ? 10 : 5;  // longer breaks help more after longer work
   if (!s.brk) localStorage['focus:log'] = JSON.stringify([...JSON.parse(localStorage['focus:log'] || '[]'), { at: s.end, mins: s.mins, what: s.what }].slice(-500));
+  if (!s.brk) run(saveFocus)();
   wake?.release();
   wake = null;
   chime();
