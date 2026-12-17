@@ -34,7 +34,7 @@
   #incognito { appearance: none; flex: none; width: 2.4rem; height: 1.4rem; margin: 0; padding: 0; border: 1px solid #8887; border-radius: 99px; background: none; cursor: pointer; position: relative; transition: background .2s, border-color .2s; }
   #incognito::after { content: ''; position: absolute; top: 50%; left: .2rem; width: .85rem; height: .85rem; margin-top: -.425rem; border-radius: 50%; background: #8888; transition: left .2s, background .2s; }
   #incognito:checked { background: #34c759; border-color: #34c759; }
-  #incognito:checked::after { left: 1.2rem; background: #fff; }
+  #incognito:checked::after { left: calc(100% - 1.05rem); background: #fff; }
   #rooms { overflow-y: auto; flex: 1; }
   #rooms button { display: flex; width: 100%; gap: .7rem; align-items: center; text-align: left; border-radius: 0; padding: .55rem .8rem; }
   #rooms button[aria-current=true] { background: var(--soft); }
