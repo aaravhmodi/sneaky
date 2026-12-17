@@ -61,3 +61,8 @@ assert.equal(context.remindTime(true, now), new Date(2026, 0, 2, 9).getTime());
 js(`apply({ account_data: { events: [{ type: 'sneaky.chats', content: { muted: ['!a'] } }] } })`);
 assert.equal(js(`rank('!a')`), 0, 'muted chats sink');
 console.log('ok');
+
+context.localStorage.incognito = 'on';
+js(`rooms.get('!a').unread = 1; renderChat()`);
+assert.equal(JSON.parse(context.localStorage['looked:!a']).id, '$1', 'incognito remembers when you looked');
+console.log('ok 2');

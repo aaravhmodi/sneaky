@@ -93,6 +93,14 @@
   small.tag { display: inline; margin-left: .5rem; font-size: .7rem; font-weight: 400; color: var(--dim); }
   small.hit { display: block; font-size: .8rem; font-weight: 400; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
 
+  #msgs, #rooms { touch-action: pan-y; }
+  .msg, #rooms button { transition: transform .18s; }
+  #toast { position: fixed; left: 50%; bottom: calc(5rem + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: .4rem .9rem; border-radius: 99px; font-size: .8rem; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 5; }
+  #toast.on { opacity: 1; }
+  .pop { position: fixed; z-index: 5; font-size: 3rem; pointer-events: none; animation: pop .7s ease-out forwards; }
+  @keyframes pop { 0% { transform: translate(-50%, -50%) scale(.3); opacity: 0; } 30% { transform: translate(-50%, -50%) scale(1.3); opacity: 1; } 100% { transform: translate(-50%, -150%) scale(1); opacity: 0; } }
+  #cover { position: fixed; inset: 0; background: #000; z-index: 10; }
+
   /* minimal: text only, one column, lots of space */
   .minimal { --bg: light-dark(#fff, #000); --fg: light-dark(#111, #eee); --dim: #777; --soft: light-dark(#f2f2f2, #111); --line: transparent; font-weight: 300; }
   .minimal #app { grid-template-columns: minmax(0, 34rem); justify-content: center; }
@@ -145,6 +153,8 @@
     <input id="search" type="search" placeholder="search" aria-label="Search chats and messages" autocomplete="off">
     <div id="rooms"></div>
     <div id="prefs">
+      <button type="button" id="shake" aria-pressed="false">shake to hide</button>
+      <button type="button" id="hideNow">hide</button>
       <button type="button" id="logout">log out</button>
     </div>
   </aside>
@@ -169,6 +179,9 @@
   </section>
 </div>
 
+<div id="toast" role="status"></div>
+<div id="cover" hidden></div>
+
 <script>
 // Incognito rule: receipts and typing are sent ONLY by markRead() and sendTyping(), both gated here.
 // Never call /read_markers. The bridge passes public m.read and typing on to Instagram.
@@ -182,13 +195,22 @@ let prefs = { pinned: [], muted: [], remind: {} };  // kept in account data, whi
 let hits = [], searchTimer, dueShown = '';
 
 function forget() {
-  for (const key of Object.keys(localStorage)) if (key.startsWith('draft:')) delete localStorage[key];
+  for (const key of Object.keys(localStorage)) if (key.startsWith('draft:') || key.startsWith('looked:')) delete localStorage[key];
   delete localStorage.token;
   delete localStorage.me;
   location.reload();
 }
 
 const incognito = () => localStorage.incognito !== 'off';  // on unless switched off
+
+const buzz = ms => navigator.vibrate?.(ms);  // Android only; iOS Safari has no vibration
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('on'), 1400);
+}
 
 async function api(path, method = 'GET', body) {
   const res = await fetch('/_matrix/' + path, {
@@ -341,12 +363,14 @@ function bubble(ev) {
   return el('div', tag === 'a' || tag === 'audio' ? 'bubble' : 'bubble media', file);
 }
 
-function message(room, ev, reactions, seen) {
+const nodeEvent = new WeakMap(), rowRoom = new WeakMap();
+
+function message(room, ev, reactions, seen, read) {
   const mine = ev.sender === me;
   const quoted = room.events.get(ev.content['m.relates_to']?.['m.in_reply_to']?.event_id);
   // rebuild a message only when something shown on it changed, so videos keep playing
   const key = JSON.stringify([ev.content, reactions.map(r => r.content['m.relates_to'].key), seen,
-    selected === ev.event_id, quoted?.content.body, who(room, ev.sender)]);
+    selected === ev.event_id, quoted?.content.body, who(room, ev.sender), read]);
   if (ev.key === key) return ev.node;
 
   const node = el('div', (mine ? 'msg mine' : 'msg') + (selected === ev.event_id ? ' chosen' : ''));
@@ -355,12 +379,14 @@ function message(room, ev, reactions, seen) {
   const body = bubble(ev);
   body.tabIndex = 0;
   // selecting text to copy is not a tap; a double-click also selects a word, so that one still counts
-  body.onclick = () => { if (tapped === ev.event_id || !String(getSelection())) tap(ev); };
+  body.onclick = e => { if (tapped === ev.event_id || !String(getSelection())) tap(ev, e); };
   body.onkeydown = e => { if (e.key === 'Enter') choose(ev.event_id); };
   const line = el('div', 'line', body);
   if (reactions.length) line.append(el('span', 'reactions', reactions.map(r => r.content['m.relates_to'].key).join('')));
   node.append(line);
-  if (ev.edited || seen) node.append(el('div', 'meta', [ev.edited && 'Edited', seen && 'Seen'].filter(Boolean).join(' · ')));
+  const log = read && 'you read this ' + new Date(read).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' · they haven’t been told';
+  if (ev.edited || seen || log) node.append(el('div', 'meta', [ev.edited && 'Edited', seen && 'Seen', log].filter(Boolean).join(' · ')));
+  nodeEvent.set(node, ev);
   Object.assign(ev, { key, node });
   return node;
 }
@@ -373,12 +399,22 @@ function choose(id) {
 // Double-tap hearts, single tap opens the bar. Reacting shows "Seen", so in incognito
 // a double-tap on a chat you have not marked read only opens the bar.
 let tapped, tapTimer;
-function tap(ev) {
+function pop(e, emoji) {
+  const p = el('span', 'pop', emoji);
+  p.style.left = e.clientX + 'px';
+  p.style.top = e.clientY + 'px';
+  document.body.append(p);
+  setTimeout(() => p.remove(), 800);
+  buzz(15);
+}
+function tap(ev, e) {
   if (tapped === ev.event_id) {
     clearTimeout(tapTimer);
     tapped = null;
     getSelection().removeAllRanges();
     if (incognito() && rooms.get(current).unread) return choose(ev.event_id);
+    const had = bare(myReaction(rooms.get(current), ev.event_id)?.[1].content['m.relates_to'].key) === bare(EMOJI[0]);
+    if (e && !had) pop(e, EMOJI[0]);
     return run(react)(ev, EMOJI[0]);
   }
   clearTimeout(tapTimer);
@@ -417,7 +453,8 @@ const rank = id => due(id) ? 3 : prefs.pinned.includes(id) ? 2 : muted(id) ? 0 :
 
 async function toggle(list, id) {
   prefs[list] = prefs[list].includes(id) ? prefs[list].filter(x => x !== id) : [...prefs[list], id];
-  choose('chat');
+  if (selected === 'chat') selected = null;
+  render();
   await savePrefs();
 }
 
@@ -481,6 +518,7 @@ function renderList() {
     if (tag) b.lastChild.firstChild.append(el('small', 'tag', tag));
     if (room.unread && !muted(id)) { b.className = 'unread'; b.append(el('span', 'dot')); }
     b.setAttribute('aria-current', id === current);
+    rowRoom.set(b, id);
     return b;
   });
   for (const hit of hits) {
@@ -512,6 +550,14 @@ function renderChat(toEnd) {
   const lastMine = events.findLast(e => e.sender === me);
   const seenOn = lastMine && lastSeen >= events.indexOf(lastMine) ? lastMine : null;
 
+  // incognito seen log: remember when you looked at the newest message without marking it read
+  const theirs = events.findLast(e => e.sender !== me), key = 'looked:' + current;
+  if (theirs && incognito() && room.unread && document.visibilityState === 'visible'
+      && JSON.parse(localStorage[key] || '{}').id !== theirs.event_id) {
+    localStorage[key] = JSON.stringify({ id: theirs.event_id, at: Date.now() });
+  }
+  const looked = room.unread && JSON.parse(localStorage[key] || 'null');
+
   const nodes = [];
   if (room.prev) nodes.push(room.older ??= button('Load earlier messages', run(loadOlder)));
   let previous = 0;
@@ -522,7 +568,7 @@ function renderChat(toEnd) {
     }
     previous = ev.origin_server_ts;
     const reactions = [...room.reactions.values()].filter(r => r.content['m.relates_to'].event_id === ev.event_id);
-    nodes.push(message(room, ev, reactions, ev === seenOn));
+    nodes.push(message(room, ev, reactions, ev === seenOn, looked?.id === ev.event_id && looked.at));
   }
   // only touch nodes that moved: re-inserting a <video> would stop it
   nodes.forEach((node, i) => { if (box.children[i] !== node) box.insertBefore(node, box.children[i] || null); });
@@ -662,6 +708,7 @@ function showMode() {
 }
 $('incognito').onchange = () => {
   localStorage.incognito = $('incognito').checked ? 'on' : 'off';
+  buzz(10);
   showMode();
   closeChat();  // leave the chat, so switching modes never marks it seen by itself
 };
@@ -674,6 +721,7 @@ onpopstate = closeChat;
 $('read').onclick = run(async () => { await markRead(current); render(); });
 // The new theme floods the screen as a circle growing from the button.
 $('theme').onclick = ev => {
+  buzz(10);
   const root = document.documentElement;
   const dark = (root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
   const set = () => { root.dataset.theme = localStorage.theme = dark ? 'light' : 'dark'; };
@@ -763,6 +811,92 @@ function fit() {
   document.body.style.setProperty('--top', visualViewport.offsetTop + 'px');
 }
 if (window.visualViewport) visualViewport.onresize = visualViewport.onscroll = fit;
+
+// Drag a row or message sideways; past 120px it commits on release.
+// acts = { left, right }, each { label(thing), run(thing) } or missing.
+function swipeable(box, find, acts) {
+  let start, thing, act, dx, horizontal, armed;
+  const reset = node => { node.style.transform = ''; };
+  box.addEventListener('touchstart', e => {
+    const node = find(e.target);
+    if (!node) return;
+    thing = node; act = null; dx = 0; horizontal = null; armed = false;
+    start = e.touches[0];
+  });
+  box.addEventListener('touchmove', e => {
+    if (!thing) return;
+    const mx = e.touches[0].clientX - start.clientX, my = e.touches[0].clientY - start.clientY;
+    if (horizontal === null) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      horizontal = Math.abs(mx) > Math.abs(my);
+    }
+    if (!horizontal) return;  // vertical drags are the list scrolling
+    act = acts[mx < 0 ? 'left' : 'right'];
+    dx = act ? mx : 0;
+    thing.style.transition = 'none';
+    thing.style.transform = `translateX(${Math.max(-80, Math.min(80, dx / 2))}px)`;
+    if (act && Math.abs(dx) >= 120 !== armed) {
+      armed = !armed;
+      if (armed) { toast(act.label(thing)); buzz(15); }
+    }
+  }, { passive: true });
+  const end = commit => {
+    if (!thing) return;
+    thing.style.transition = '';
+    reset(thing);
+    if (commit && act && Math.abs(dx) >= 120) run(act.run)(thing);
+    thing = null;
+  };
+  box.addEventListener('touchend', () => end(true));
+  box.addEventListener('touchcancel', () => end(false));
+}
+swipeable($('msgs'), t => t.closest('.msg'), {
+  left: { label: () => 'reply', run: node => {
+    const ev = nodeEvent.get(node);
+    if (ev) setContext(ev, null);
+  } },
+});
+const rowId = node => rowRoom.get(node);
+swipeable($('rooms'), t => { const b = t.closest('#rooms button'); return rowId(b) && b; }, {
+  left: { label: n => prefs.pinned.includes(rowId(n)) ? 'unpin' : 'pin', run: n => toggle('pinned', rowId(n)) },
+  right: { label: n => muted(rowId(n)) ? 'unmute' : 'mute', run: n => toggle('muted', rowId(n)) },
+});
+
+// Hide: a black cover over everything; tap it to come back. Shake needs motion access, which
+// browsers only give to https pages (and iOS asks first).
+const hide = () => { $('cover').hidden = false; };
+$('cover').onclick = () => { $('cover').hidden = true; };
+$('hideNow').onclick = hide;
+let jolts = [], lastJolt = 0;
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity, now = Date.now();
+  if (!a || Math.abs(Math.hypot(a.x, a.y, a.z) - 9.8) < 14 || now - lastJolt < 120) return;
+  lastJolt = now;
+  jolts = jolts.filter(t => now - t < 900).concat(now);
+  if (jolts.length >= 3) { jolts = []; hide(); }
+}
+async function shakeOn() {
+  if (!window.isSecureContext) throw new Error('Shake needs https. “hide” works everywhere.');
+  if (window.DeviceMotionEvent?.requestPermission && await DeviceMotionEvent.requestPermission() !== 'granted') {
+    throw new Error('Motion access was refused');
+  }
+  addEventListener('devicemotion', onMotion);
+}
+const showShake = () => $('shake').setAttribute('aria-pressed', localStorage.shake === 'on');
+$('shake').onclick = run(async () => {
+  if (localStorage.shake === 'on') {
+    localStorage.shake = 'off';
+    removeEventListener('devicemotion', onMotion);
+  } else {
+    await shakeOn();
+    localStorage.shake = 'on';
+    toast('shake to hide is on');
+  }
+  showShake();
+});
+showShake();
+// iOS only grants motion access from a tap, so ask again on the first one after opening
+if (localStorage.shake === 'on') addEventListener('pointerdown', () => shakeOn().catch(() => {}), { once: true });
 
 if (token) start();
 </script>
