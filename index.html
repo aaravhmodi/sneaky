@@ -401,13 +401,9 @@ function bubble(ev) {
   if (tag === 'a') { file.append('📎 ' + c.body); file.download = c.body; }
   media(c.url).then(url => { file[tag === 'a' ? 'href' : 'src'] = url; }, report);
   const box = el('div', tag === 'a' || tag === 'audio' ? 'bubble' : 'bubble media', file);
-  // a shared reel or post: the picture alone is a dead end, so keep its caption and a way to open it
-  if (/^https?:\/\//.test(c.external_url || '')) {
-    const open = el('a', '', 'open on instagram ↗');
-    Object.assign(open, { href: c.external_url, target: '_blank', rel: 'noopener noreferrer' });
-    open.onclick = e => e.stopPropagation();
-    box.append(el('div', 'share', ...(c['com.beeper.meta.full_post_title'] ? [el('b', '', c['com.beeper.meta.full_post_title']), el('br')] : []), open));
-  }
+  // a shared reel or post keeps its caption; the link back to Instagram is left out on purpose
+  const title = c['com.beeper.meta.full_post_title'];
+  if (/^https?:\/\//.test(c.external_url || '') && title) box.append(el('div', 'share', el('b', '', title)));
   return box;
 }
 
