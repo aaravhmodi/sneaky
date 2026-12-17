@@ -15,7 +15,7 @@
     --dim: light-dark(#737373, #a8a8a8); --soft: light-dark(#efefef, #262626); --line: light-dark(#dbdbdb, #262626);
     --mine: linear-gradient(135deg, #7b3ff2, #3797f0); font: 15px/1.35 system-ui, sans-serif; }
   * { box-sizing: border-box; }
-  body { margin: 0; height: var(--height, 100dvh); overflow: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bg); color: var(--fg); }
+  body { margin: 0; position: fixed; left: 0; right: 0; top: var(--top, 0px); height: var(--height, 100dvh); overflow: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bg); color: var(--fg); }
   [hidden] { display: none !important; }
   button, input, textarea { font: inherit; color: inherit; }
   button { border: 0; background: none; cursor: pointer; padding: .4rem .6rem; border-radius: 999px; }
@@ -631,8 +631,13 @@ setInterval(tick, 10000);
 
 $('logout').onclick = run(async () => { await api('client/v3/logout', 'POST', {}); forget(); });
 
-// iOS does not shrink the page for the keyboard, so follow the visible height
-if (window.visualViewport) visualViewport.onresize = () => document.body.style.setProperty('--height', visualViewport.height + 'px');
+// iOS neither shrinks the page for the keyboard nor keeps it still: it slides the view down
+// the page. So the app is pinned to whatever part is visible, both height and position.
+function fit() {
+  document.body.style.setProperty('--height', visualViewport.height + 'px');
+  document.body.style.setProperty('--top', visualViewport.offsetTop + 'px');
+}
+if (window.visualViewport) visualViewport.onresize = visualViewport.onscroll = fit;
 
 if (token) start();
 </script>
