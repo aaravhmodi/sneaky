@@ -22,6 +22,13 @@ The look is text only. Double-tap a message to ❤️ it, or tap once for more r
 On a phone, install Tailscale, open the address and choose *Add to Home Screen*. The app
 stays logged in until you press **log out**.
 
+**⋯** in a chat pins or mutes it (in this app only) or sets a reminder for tonight or tomorrow.
+Search covers chat names and message text. Unsent text is kept as a draft on that device.
+
+`watch.py` pushes a phone alert through `~/homelab/alerts/notify.sh` if Instagram
+disconnects or a reminder is due. Run it from cron:
+`*/5 * * * * /usr/bin/python3 ~/projects/sneaky/watch.py`
+
 Check the incognito rule with `node test.mjs`.
 
 ## Run it
